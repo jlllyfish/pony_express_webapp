@@ -47,13 +47,9 @@
   accompte_pourcentage: missing_data,
   montant_global: missing_data,
   montant_bourse: missing_data,
-  autre_montant: missing_data,
   compagnie_assurance: missing_data,
-  numero_assurance: missing_data,
-  police_assurance: missing_data,
   option_prise_en_charge: missing_data,
   option_libelle: missing_data,
-  inclut_dans_contribution: (),
   ..superfluous_arguments
  ) = [
 

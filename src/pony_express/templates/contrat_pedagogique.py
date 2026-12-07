@@ -29,7 +29,7 @@ TABLE_CHAMPS = f"Demarche_{DEMARCHE}_champs"
 TABLE_ACQUIS = f"Demarche_{DEMARCHE}_repetable_acquis_d_apprentissage"
 TABLE_ACTIVITES = f"Demarche_{DEMARCHE}_repetable_activites_et_taches"
 TABLE_ACCOMPAGNATEURS = (
-    f"Demarche_{DEMARCHE}_repetable_information_personnelle_accompagnateur"
+    f"Demarche_{DEMARCHE}_repetable_informations_personnelles_accompagnateur"
 )
 TABLE_ETABLISSEMENTS = "Etablissements"
 BLOCK_KEY = "dossier_number"  # numéro de dossier dans les tables de blocs
@@ -133,6 +133,8 @@ BLOCS = {
             "email": "adresse_electronique",
             "telephone": "numero_de_telephone",
             "fonction": "intitule_du_poste",
+            "du": "du",  # période d'accompagnement de la personne
+            "au": "au",
         },
     ),
 }
@@ -154,6 +156,9 @@ REFERENCES = {
         },
     },
 }
+
+# Paramètres légitimement absents (section masquée) : ignorés par check_mapping.py
+OPTIONNELS = {"accompagnants"}
 
 # Valeurs identiques pour tous les dossiers (remplacer par un texte fixe si besoin)
 CONSTANTES = {
@@ -268,6 +273,13 @@ def apply_data_transformation(data: dict) -> dict:
             set_list(transformed, param, [block.get(columns) for block in blocks])
         else:
             set_people(transformed, param, blocks, columns)
+    transformed.setdefault("accompagnants", [])  # aucun accompagnateur : pas de section
+    for personne in transformed["accompagnants"]:
+        # « du 19.10.2026 au 30.10.2026 » ; une date manquante -> [donnée manquante]
+        set_date(personne, "du")
+        set_date(personne, "au")
+        if "du" in personne and "au" in personne:
+            personne["periode"] = f"du {personne['du']} au {personne['au']}"
     transformed.update(CONSTANTES)
     responsables = get_responsables_envoi(data)
     if responsables:
