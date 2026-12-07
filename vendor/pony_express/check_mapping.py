@@ -306,7 +306,7 @@ def main():
     sample = exported if args.limit == 0 else exported[:args.limit]
     from pony_express.service.pdf import to_typst_string
     escapes = to_typst_string('"') != '"""'  # pdf.py échappe-t-il les guillemets ?
-    names, results = {}, []
+    names, results, ref_rows = {}, [], {}
     for raw in sample:
         rid = raw["id"]
         data = map_record(raw, enum, lookup)
@@ -344,12 +344,33 @@ def main():
             warn(f"« xxx is not in GRIST » imprimé pour : {', '.join(empty)}")
         if nones:
             warn(f"« None » imprimé pour : {', '.join(nones)}")
-        defaults = [k for k in params if k not in t]
+        # seuls les paramètres dont la valeur par défaut est [donnée manquante] s'affichent comme tels ;
+        # OPTIONNELS (module) : paramètres légitimement absents (ex : tuteurs légaux d'un majeur)
+        optionnels = set(getattr(mod, "OPTIONNELS", ()))
+        defaults = [k for k in params if k not in t and "missing_data" in params[k] and k not in optionnels]
         if defaults:
             warn(f"« [donnée manquante] » imprimé pour : {', '.join(defaults)}")
         empties = [k for k, d in params.items() if k in t and d.startswith("(") and not t[k]]
         if empties:
             print(f"    listes vides (rien d'affiché) : {', '.join(empties)}")
+        # correspondance avec les tables de référence (ex : votre_etablissement -> Etablissements.ref_etab_DN)
+        for table, ref in getattr(mod, "REFERENCES", {}).items():
+            if not ref.get("lien"):
+                continue
+            param, column = ref["lien"]
+            wanted = str(data.get(param) or "")
+            if table not in ref_rows:
+                ref_rows[table] = mod.fetch_table(table)
+            refs = [str(r.get(column) or "") for r in ref_rows[table]]
+            n = sum(c.strip().casefold() == wanted.strip().casefold() for c in refs)
+            if not wanted.strip():
+                warn(f"{param} vide dans le dossier -> aucune ligne de {table}")
+            elif n == 0:
+                proches = difflib.get_close_matches(wanted, refs, n=3, cutoff=0.3)
+                warn(f"{param} = {wanted!r} : aucun {table}.{column} identique"
+                     + (f" (proches : {', '.join(repr(p) for p in proches)})" if proches else ""))
+            elif n > 1:
+                warn(f"{param} = {wanted!r} : {n} lignes de {table} ont ce {column} -> ambigu, rien n'est repris")
         results.append((rid, pdf_name, t))
     for n, ids in names.items():
         if len(ids) > 1:
