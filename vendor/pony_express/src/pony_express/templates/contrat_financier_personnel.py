@@ -89,6 +89,9 @@ REFERENCES = {
     },
 }
 
+# Paramètres légitimement absents (bloc masqué) : ignorés par check_mapping.py
+OPTIONNELS = {"tuteur_1_nom", "tuteur_1_prenom", "tuteur_2_nom", "tuteur_2_prenom"}
+
 # Valeurs identiques pour tous les dossiers
 CONSTANTES = {
     "organisme_envoi_representant_fonction": "Directeur·rice",

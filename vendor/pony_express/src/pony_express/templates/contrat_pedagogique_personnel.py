@@ -64,13 +64,12 @@ PRINCIPALE = {
     "retour_lieu": "lieu_du_retour",
     "retour_conditions": "condition_du_retour",
     "etablissement": "votre_etablissement",  # valeur = ref_etab_DN
-    # organisme d'envoi : contact administratif, tuteur, contact d'urgence
+    # organisme d'envoi : contact administratif, contact d'urgence (plus de tuteur côté envoi dans DN)
     "contact_admin_nom": "nom_contact_administratif",
     "contact_admin_prenom": "prenom_contact_administratif",
     "contact_admin_fonction": "fonction_contact_administratif",
     "contact_admin_email": "mail_contact_administratif",
     "contact_admin_telephone": "numero_de_telephone_contact_administratif",
-    "tuteur_nom": "nom_tuteur",
     "urgence_identique": "le_contact_d_urgence_est_le_meme_que_le_contact_administratif",
     "urgence_nom": "nom_contact_d_urgence",
     "urgence_prenom": "prenom_contact_d_urgence",
@@ -99,7 +98,7 @@ PRINCIPALE = {
     "accueil_contact_fonction": "fonction_contact_administratif_1",
     "accueil_contact_email": "mail_contact_administratif_1",
     "accueil_contact_telephone": "telephone_contact_administratif",
-    "accueil_tuteur_nom": "nom_tuteur_1",
+    "accueil_tuteur_nom": "nom_tuteur",
     "accueil_tuteur_prenom": "prenom_tuteur",
     "accueil_tuteur_email": "mail_tuteur",
     "accueil_tuteur_telephone": "telephone_tuteur",
@@ -438,7 +437,7 @@ def adresse_lisible(texte: str) -> str:
 
 
 def get_responsables_envoi(data: dict) -> list[dict]:
-    """Contact administratif, tuteur, puis contact d'urgence s'il est une autre personne."""
+    """Contact administratif, puis contact d'urgence s'il est une autre personne."""
     people = [{
         "nom": value(data, "contact_admin_nom").upper(),
         "prenom": value(data, "contact_admin_prenom"),
@@ -446,10 +445,6 @@ def get_responsables_envoi(data: dict) -> list[dict]:
         "email": value(data, "contact_admin_email"),
         "telephone": value(data, "contact_admin_telephone"),
         "responsabilites": "Contact administratif",
-    }, {
-        # DN ne demande que le nom du tuteur
-        "nom": value(data, "tuteur_nom"),
-        "responsabilites": "Tuteur",
     }]
     if not is_true(data, "urgence_identique"):
         people.append({
