@@ -154,7 +154,8 @@
 //   (("Tuteur légal 1", ...), ("Tuteur légal 2", ...))
 //   ou une fiche (titre: ..., nom: ..., prenom:, organisme:, fonction:, adresse:, date:, date_label:)
 //   ou un dictionnaire { "Titre": nom, ... }
-#let signatures(cellules, activate_translation: true) = {
+// ou: true -> deux blocs alternatifs côte à côte, séparés par « ou » (l'un ou l'autre signe)
+#let signatures(cellules, activate_translation: true, ou: false) = {
   let items = if type(cellules) == dictionary { cellules.pairs() } else { cellules }
   let blocs = items.map(cellule => {
     if type(cellule) == dictionary {
@@ -174,7 +175,12 @@
   })
   // insécable : un titre placé juste avant (sticky) suit les signatures sur la page suivante
   block(breakable: false, above: 10pt,
-    grid(columns: (1fr, 1fr), column-gutter: 16pt, row-gutter: 20pt, ..blocs))
+    if ou and blocs.len() == 2 {
+      let sep = align(center, text(9pt, fill: gris)[ou#if activate_translation [ \ #en("or")]])
+      grid(columns: (1fr, auto, 1fr), column-gutter: 10pt, align: (top, horizon, top), blocs.at(0), sep, blocs.at(1))
+    } else {
+      grid(columns: (1fr, 1fr), column-gutter: 16pt, row-gutter: 20pt, ..blocs)
+    })
 }
 
 // ── Page de garde ────────────────────────────────────────────────────
