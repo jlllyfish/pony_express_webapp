@@ -11,7 +11,7 @@ from pony_express.service.utils import clean_text, get_date_from_timestamp
 from pony_express.templates import contrat_pedagogique as kit
 
 from service import prerequis
-from service.grist_lecture import avec_repli, colonnes_jointes
+from service.grist_lecture import avec_repli, colonnes_jointes, etat_affiche
 
 DEMARCHE_GROUPE = 156967
 TABLE_CHAMPS = f"Demarche_{DEMARCHE_GROUPE}_champs"
@@ -90,7 +90,7 @@ def list_groupes() -> list[dict]:
     )
 
     groupes = []
-    for row in lignes:
+    for row in filter(etat_affiche, lignes):  # en instruction ou acceptés seulement
         numero = str(row.get("dossier_number"))
         annot = dossier = row
         groupes.append(

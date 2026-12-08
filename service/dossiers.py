@@ -11,8 +11,8 @@ from pony_express.service.utils import clean_text, get_date_from_timestamp
 from pony_express.templates import contrat_pedagogique as kit
 
 from service import prerequis
-from service.dn import DOCUMENTS
-from service.grist_lecture import avec_repli, colonnes_jointes
+from service.dn import DEMARCHES, DOCUMENTS
+from service.grist_lecture import COL_ETAT, avec_repli, colonnes_jointes, etat_affiche
 
 # Colonnes lues dans Demarche_128447_champs pour l'affichage de la carte
 CHAMP_ETABLISSEMENT = "votre_etablissement"
@@ -47,6 +47,7 @@ COLONNES_ANNOTATIONS = [
     "contrat_financier_envoye_par_l_ensfea",
     *prerequis.colonnes("apprenants"),  # code projet, jours, montants saisis par les instructeurs
 ]
+TABLE_DOSSIERS = DEMARCHES["apprenants"]["table_dossiers"]
 COLONNES_CHAMPS = [
     CHAMP_ETABLISSEMENT, CHAMP_PAYS, CHAMP_DATE_TRAJET_ALLER,
     CHAMP_DATE_TRAJET_RETOUR, CHAMP_DATE_DEBUT, CHAMP_DATE_FIN, CHAMP_TRANSPORT,
@@ -57,7 +58,9 @@ def _lignes_completes() -> list[dict]:
     """Repli : tables entières, fusionnées par numéro de dossier."""
     grist = _grist()
     champs = {r.get("dossier_number"): r for r in grist.get_table_records(kit.TABLE_CHAMPS)}
-    return [champs.get(r.get("dossier_number"), {}) | r for r in grist.get_table_records(kit.GRIST_TABLE)]
+    etats = {r.get("dossier_number"): r.get(COL_ETAT) for r in grist.get_table_records(TABLE_DOSSIERS)}
+    return [champs.get(r.get("dossier_number"), {}) | r | {COL_ETAT: etats.get(r.get("dossier_number"))}
+            for r in grist.get_table_records(kit.GRIST_TABLE)]
 
 
 def list_dossiers() -> list[dict]:
@@ -65,12 +68,12 @@ def list_dossiers() -> list[dict]:
     lignes = avec_repli(
         "Page Apprenants",
         lambda: colonnes_jointes(kit.GRIST_DOC_ID, kit.GRIST_TABLE, COLONNES_ANNOTATIONS,
-                                 {kit.TABLE_CHAMPS: COLONNES_CHAMPS}),
+                                 {kit.TABLE_CHAMPS: COLONNES_CHAMPS, TABLE_DOSSIERS: [COL_ETAT]}),
         _lignes_completes,
     )
 
     dossiers = []
-    for row in lignes:
+    for row in filter(etat_affiche, lignes):  # en instruction ou acceptés seulement
         dossier_number = row.get("dossier_number")
         champ = row
         nom = clean_text(row.get("nom_participant"))
