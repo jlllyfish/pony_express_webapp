@@ -122,8 +122,8 @@ JOINTES = {
 #   paramètre: (table, "colonne")              -> liste de textes
 #   paramètre: (table, {champ: "colonne"})     -> liste de fiches
 BLOCS = {
-    "acquis_list": (TABLE_ACQUIS, "acquis"),
-    "activites": (TABLE_ACTIVITES, "activite"),
+    "acquis_list": (TABLE_ACQUIS, "titre_de_l_acquis_et_description"),
+    "activites": (TABLE_ACTIVITES, "titre_de_l_activite_et_description"),
     "tutorings": (TABLE_ACTIVITES, "tutorat_et_suivi_de_cette_activite"),
     "accompagnants": (
         TABLE_ACCOMPAGNATEURS,
