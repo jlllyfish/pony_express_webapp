@@ -91,7 +91,7 @@
      nom: accueil_resp_nom, prenom: accueil_resp_prenom,
      fonction: [Personne responsable · #en("Responsible person")], date_label: "Date",
      date: date_signature_accueil),
-  ))
+  ), ou: true)
 ]
 ]
 
