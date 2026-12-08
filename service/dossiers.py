@@ -11,6 +11,7 @@ from pony_express.service.utils import clean_text, get_date_from_timestamp
 from pony_express.templates import contrat_pedagogique as kit
 
 from service import prerequis
+from service.dn import DOCUMENTS
 from service.grist_lecture import avec_repli, colonnes_jointes
 
 # Colonnes lues dans Demarche_128447_champs pour l'affichage de la carte
@@ -21,6 +22,8 @@ CHAMP_DATE_TRAJET_RETOUR = "date_de_trajet_retour"
 CHAMP_DATE_DEBUT = "date_debut_activite_hors_jours_de_voyage"
 CHAMP_DATE_FIN = "date_fin_activite_hors_jours_de_voyage"
 CHAMP_TRANSPORT = "type_de_transport"
+# Case « kit pédagogique envoyé » dans Grist (même nom que dans service/dn.py)
+COLONNE_ENVOYE_PEDAGOGIQUE = DOCUMENTS["pedagogique"]["colonne_grist"]
 
 
 def _grist() -> GristService:
@@ -40,7 +43,7 @@ COLONNES_ANNOTATIONS = [
     "dossier_number",
     "nom_participant",
     "prenom_s_participant",
-    "contrat_pedagogique_envoye_par_l_ensfea",
+    COLONNE_ENVOYE_PEDAGOGIQUE,
     "contrat_financier_envoye_par_l_ensfea",
     *prerequis.colonnes("apprenants"),  # code projet, jours, montants saisis par les instructeurs
 ]
@@ -85,7 +88,7 @@ def list_dossiers() -> list[dict]:
                 "type_transport": clean_text(champ.get(CHAMP_TRANSPORT)),
                 "date_debut_activite": _date(champ, CHAMP_DATE_DEBUT),
                 "date_fin_activite": _date(champ, CHAMP_DATE_FIN),
-                "envoye_pedagogique": bool(row.get("contrat_pedagogique_envoye_par_l_ensfea")),
+                "envoye_pedagogique": bool(row.get(COLONNE_ENVOYE_PEDAGOGIQUE)),
                 "envoye_financier": bool(row.get("contrat_financier_envoye_par_l_ensfea")),
                 # éléments à saisir dans les annotations privées avant génération / envoi
                 "manquants": prerequis.manquants("apprenants", row),

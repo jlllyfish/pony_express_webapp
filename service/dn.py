@@ -67,7 +67,8 @@ DOCUMENTS = {
         },
         "coche": os.environ.get("DN_ANNOTATION_ENVOYE_PEDAGOGIQUE", "Q2hhbXAtNjk2OTQ5NQ=="),
         "label": os.environ.get("DN_LABEL_PEDAGOGIQUE", "TGFiZWwtNTMxOTMx"),  # Kit péda envoyé (ENSFEA)
-        "colonne_grist": "contrat_pedagogique_envoye_par_l_ensfea",
+        "colonne_grist": os.environ.get(
+            "GRIST_ENVOYE_PEDAGOGIQUE", "contrat_pedagogique_et_attestation_de_presence_envoyes_par_l_ensfea"),
     },
     "financier": {
         "demarche": "apprenants",
