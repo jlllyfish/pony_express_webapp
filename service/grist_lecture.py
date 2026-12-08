@@ -4,18 +4,38 @@ Lectures Grist ciblées, partagées par les pages de l'interface.
 - colonnes_jointes() : seulement les colonnes utiles d'une table, avec celles
   d'autres tables reliées par numéro de dossier (une requête SQL Grist).
 - ligne_du_dossier() : la ou les lignes d'un seul dossier (filtre de l'API Grist).
+- etat_affiche() : seuls les dossiers en instruction ou acceptés apparaissent dans l'interface
+  (colonne « state » des tables Demarche_…_dossiers ; liste modifiable par ETATS_AFFICHES).
 
 En cas d'échec (colonne renommée, SQL indisponible…), l'appelant se replie
 sur la lecture complète des tables : l'interface continue de fonctionner.
 """
 
 import logging
+import os
+import unicodedata
 
 from pony_express.service.grist import GristService
 from pony_express.templates import contrat_pedagogique as kit
 
 logger = logging.getLogger(__name__)
 CLE = "dossier_number"
+COL_ETAT = "state"
+# États DN affichés dans l'interface (« en_construction », « refuse », « sans_suite » masqués)
+ETATS_AFFICHES = {
+    e.strip() for e in os.environ.get("ETATS_AFFICHES", "en_instruction,accepte").split(",") if e.strip()
+}
+
+
+def _normaliser_etat(valeur) -> str:
+    """« Accepté », « en instruction », « en_instruction » -> « accepte », « en_instruction »."""
+    texte = unicodedata.normalize("NFKD", str(valeur or "")).encode("ascii", "ignore").decode()
+    return "_".join(texte.lower().split())
+
+
+def etat_affiche(row: dict) -> bool:
+    """Le dossier est-il dans un état affiché dans l'interface ?"""
+    return _normaliser_etat(row.get(COL_ETAT)) in ETATS_AFFICHES
 
 
 def _api(doc_id: str):

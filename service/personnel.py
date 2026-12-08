@@ -13,7 +13,7 @@ from pony_express.service.utils import clean_text, get_date_from_timestamp
 from pony_express.templates import contrat_pedagogique as kit
 
 from service import prerequis
-from service.grist_lecture import avec_repli, colonnes_jointes
+from service.grist_lecture import avec_repli, colonnes_jointes, etat_affiche
 
 DEMARCHE_PERSONNEL = 156966
 TABLE_CHAMPS = f"Demarche_{DEMARCHE_PERSONNEL}_champs"
@@ -83,7 +83,7 @@ def list_personnel() -> list[dict]:
     )
 
     personnes = []
-    for row in lignes:
+    for row in filter(etat_affiche, lignes):  # en instruction ou acceptés seulement
         nom = clean_text(row.get("nom"))
         prenom = kit.premier_prenom(clean_text(row.get("prenom")))
         personnes.append(
