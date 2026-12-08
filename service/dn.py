@@ -67,7 +67,8 @@ DOCUMENTS = {
         },
         "coche": os.environ.get("DN_ANNOTATION_ENVOYE_PEDAGOGIQUE", "Q2hhbXAtNjk2OTQ5NQ=="),
         "label": os.environ.get("DN_LABEL_PEDAGOGIQUE", "TGFiZWwtNTMxOTMx"),  # Kit péda envoyé (ENSFEA)
-        "colonne_grist": "contrat_pedagogique_envoye_par_l_ensfea",
+        "colonne_grist": os.environ.get(
+            "GRIST_ENVOYE_PEDAGOGIQUE", "contrat_pedagogique_et_attestation_de_presence_envoyes_par_l_ensfea"),
     },
     "financier": {
         "demarche": "apprenants",
@@ -325,10 +326,17 @@ def _supprimer_label(dossier_id: str, label_id: str) -> None:
 
 
 def _marquer_envoye_dans_grist(grist_row_id, colonne: str, envoye: bool, demarche: str) -> None:
-    """Écrit directement le statut d'envoi dans Grist, sans attendre le prochain cycle de sync OTP."""
-    _grist(demarche).update_grist_data(
-        DEMARCHES[demarche]["table_annotations"], [{"id": grist_row_id, colonne: envoye}]
-    )
+    """Écrit directement le statut d'envoi dans Grist, sans attendre le prochain cycle de sync OTP.
+    En cas de refus, le message reprend la raison donnée par Grist (ex : colonne inconnue)."""
+    table = DEMARCHES[demarche]["table_annotations"]
+    try:
+        _grist(demarche).update_grist_data(table, [{"id": grist_row_id, colonne: envoye}])
+    except Exception as exc:  # noqa: BLE001
+        reponse = getattr(exc, "response", None)
+        raison = (reponse.text or "").strip()[:300] if reponse is not None else str(exc)
+        raise RuntimeError(
+            f"Grist refuse d'écrire « {colonne} » dans {table} (ligne {grist_row_id}) : {raison}"
+        ) from exc
 
 
 def fetch_statuts_pj_dn(demarche: str = "apprenants") -> dict:
@@ -491,7 +499,10 @@ def envoyer_document(document: str, dossier_number, pdf_paths: dict) -> None:
 
     # Confirmé incomplet côté DN : Grist peut être remis à jour même avant l'envoi
     # (utile si l'envoi échoue plus loin : le statut reste honnête).
-    _marquer_envoye_dans_grist(grist_row_id, conf["colonne_grist"], False, demarche)
+    try:
+        _marquer_envoye_dans_grist(grist_row_id, conf["colonne_grist"], False, demarche)
+    except RuntimeError as exc:
+        raise RuntimeError(f"Rien n'a été envoyé dans DN. {exc}") from exc
 
     modifications = []
     for pdf, piece in a_envoyer:
