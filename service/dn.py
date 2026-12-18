@@ -47,6 +47,12 @@ DEMARCHES = {
         "table_dossiers": "Demarche_156966_dossiers",
         "table_annotations": "Demarche_156966_annotations",
     },
+    "experts": {
+        "numero": 162163,
+        "doc_id": os.environ.get("GRIST_DOC_ID_EXPERT") or kit.GRIST_DOC_ID,
+        "table_dossiers": "Demarche_162163_dossiers",
+        "table_annotations": "Demarche_162163_annotations",
+    },
 }
 
 # Ids DN à mettre à jour si le formulaire des annotations privées change
@@ -144,6 +150,37 @@ DOCUMENTS = {
         "coche": os.environ.get("DN_PERSONNEL_ENVOYE_FINANCIER", "Q2hhbXAtMjg2Mzg1Nw=="),
         "label": os.environ.get("DN_PERSONNEL_LABEL_FINANCIER", "TGFiZWwtNTMyNjc4"),
         "colonne_grist": os.environ.get("GRIST_PERSONNEL_ENVOYE_FINANCIER", "contrat_financier_envoye_par_l_ensfea"),
+    },
+    # Experts invités (démarche 162163)
+    "pedagogique_expert": {
+        "demarche": "experts",
+        "nom": "contrat et attestation de présence (expert invité)",
+        "pieces": {
+            "pedagogique_expert": {
+                "nom": "contrat expert invité",
+                "pj": os.environ.get("DN_EXPERT_PJ_PEDAGOGIQUE", "Q2hhbXAtNjk2OTQ5Ng=="),
+            },
+            "attestation_expert": {
+                "nom": "attestation de présence",
+                "pj": os.environ.get("DN_EXPERT_PJ_ATTESTATION", "Q2hhbXAtNzE2Mjg5OQ=="),
+            },
+        },
+        "coche": os.environ.get("DN_EXPERT_ENVOYE_PEDAGOGIQUE", "Q2hhbXAtNjk2OTQ5NQ=="),
+        "label": os.environ.get("DN_EXPERT_LABEL_PEDAGOGIQUE", "TGFiZWwtNTUzMDQ5"),
+        "colonne_grist": os.environ.get("GRIST_EXPERT_ENVOYE_PEDAGOGIQUE", "contrat_pedagogique_et_attestation_de_presence_envoyes_par_l_ensfea"),
+    },
+    "financier_expert": {
+        "demarche": "experts",
+        "nom": "contrat financier (expert invité)",
+        "pieces": {
+            "financier_expert": {
+                "nom": "contrat financier",
+                "pj": os.environ.get("DN_EXPERT_PJ_FINANCIER", "Q2hhbXAtMjYwODUyMA=="),
+            },
+        },
+        "coche": os.environ.get("DN_EXPERT_ENVOYE_FINANCIER", "Q2hhbXAtMjg2Mzg1Nw=="),
+        "label": os.environ.get("DN_EXPERT_LABEL_FINANCIER", "TGFiZWwtNTUzMDQ4"),
+        "colonne_grist": os.environ.get("GRIST_EXPERT_ENVOYE_FINANCIER", "contrat_financier_envoye_par_l_ensfea"),
     },
 }
 

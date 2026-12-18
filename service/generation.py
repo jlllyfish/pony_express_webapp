@@ -13,9 +13,12 @@ from service.pdf import generate_pdf, supprimer
 from pony_express.service.utils import TEMPLATES_FOLDER_PATH
 from pony_express.templates import (
     attestation_presence,
+    attestation_presence_expert,
     attestation_presence_groupe,
     attestation_presence_personnel,
+    contrat_expert_invite,
     contrat_financier,
+    contrat_financier_expert,
     contrat_financier_groupe,
     contrat_financier_personnel,
     contrat_pedagogique,
@@ -35,6 +38,10 @@ TEMPLATES = {
     "pedagogique_personnel": (contrat_pedagogique_personnel, contrat_pedagogique_personnel.STUDENT_DATA),
     "attestation_personnel": (attestation_presence_personnel, attestation_presence_personnel.STUDENT_DATA),
     "financier_personnel": (contrat_financier_personnel, contrat_financier_personnel.PERSON_DATA),
+    # experts invités (démarche 162163)
+    "pedagogique_expert": (contrat_expert_invite, contrat_expert_invite.STUDENT_DATA),
+    "attestation_expert": (attestation_presence_expert, attestation_presence_expert.STUDENT_DATA),
+    "financier_expert": (contrat_financier_expert, contrat_financier_expert.PERSON_DATA),
 }
 
 # Document traité dans l'interface -> PDF produits ensemble
@@ -45,6 +52,8 @@ PIECES = {
     "financier_groupe": ["financier_groupe"],
     "pedagogique_personnel": ["pedagogique_personnel", "attestation_personnel"],
     "financier_personnel": ["financier_personnel"],
+    "pedagogique_expert": ["pedagogique_expert", "attestation_expert"],
+    "financier_expert": ["financier_expert"],
 }
 
 

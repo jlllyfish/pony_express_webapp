@@ -53,6 +53,12 @@ REQUIS = {
         "pedagogique": [CODE_PROJET],
         "financier": [CODE_PROJET, *MONTANTS_INDIVIDUELS],
     },
+    "experts": {
+        "doc": os.environ.get("GRIST_DOC_ID_EXPERT") or kit.GRIST_DOC_ID,
+        "table": "Demarche_162163_annotations",
+        "pedagogique": [CODE_PROJET],
+        "financier": [CODE_PROJET, *MONTANTS_INDIVIDUELS],
+    },
 }
 TYPES = ("pedagogique", "financier")
 
@@ -62,6 +68,8 @@ def vue_du_document(document: str) -> str:
         return "groupes"
     if document.endswith("_personnel"):
         return "personnel"
+    if document.endswith("_expert"):
+        return "experts"
     return "apprenants"
 
 
