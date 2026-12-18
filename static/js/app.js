@@ -1058,7 +1058,7 @@
   // Navigation entre les pages par le rail (#apprenants, #groupes)
   // --- Tableau de bord du consortium ---
 
-  const COULEURS_TYPES = { apprenants: "#1E1CC8", groupes: "#D1215D", personnel: "#4DC2EF" };
+  const COULEURS_TYPES = { apprenants: "#1E1CC8", groupes: "#D1215D", personnel: "#4DC2EF", experts: "#9C9AE8" };
   const nf = (n) => Number(n || 0).toLocaleString("fr-FR");
   const euros = (n) => `${nf(Math.round(n || 0))} €`;
   const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
@@ -1112,6 +1112,7 @@
     ["apprenants", "Apprenants"],
     ["groupes", "Groupes"],
     ["personnel", "Personnel"],
+    ["experts", "Experts invités"],
   ];
 
   function remplirSelect(sel, libelleTous, valeurs) {
@@ -1231,8 +1232,7 @@
       kpi("apprenants", "Apprenants", d.par_type?.apprenants ?? t.apprenants, "mobilités individuelles", "violet") +
       kpi("personnel", "Personnel", d.par_type?.personnel ?? t.personnel, "mobilités du personnel", "bleu") +
       kpi("groupes", "Groupes", d.par_type?.groupes ?? t.groupes, `${nf(d.participants_groupes_tous ?? t.participants_groupes)} participants`, "violet") +
-      // Experts invités : démarche DN pas encore créée
-      kpi("experts", "Experts invités", t.experts ?? null, t.experts == null ? "démarche à venir" : "mobilités entrantes", "bleu");
+      kpi("experts", "Experts invités", d.par_type?.experts ?? t.experts, "mobilités entrantes", "bleu");
 
     // Barres empilées par type (violet / orange / bleu), info-bulle par segment
     const max = Math.max(1, ...d.par_etablissement.map((e) => e.mobilites));
@@ -1263,6 +1263,7 @@
         { cle: "apprenants", libelle: "Apprenants", valeur: t.apprenants, couleur: COULEURS_TYPES.apprenants },
         { cle: "groupes", libelle: "Groupes", valeur: t.groupes, couleur: COULEURS_TYPES.groupes },
         { cle: "personnel", libelle: "Personnel", valeur: t.personnel, couleur: COULEURS_TYPES.personnel },
+        { cle: "experts", libelle: "Experts invités", valeur: t.experts, couleur: COULEURS_TYPES.experts },
       ].filter((seg) => !typesChoisis.size || typesChoisis.has(seg.cle)), // types filtrés : pas de ligne à 0 %
       nf(t.mobilites), "mobilités", "Mobilités par type");
     const st = d.statut;
@@ -1311,8 +1312,10 @@
       `<h3 class="dash-sous-titre">Soutien organisationnel</h3>` +
       ligneDetail("OS établissement", sub.os_etablissement, "part des établissements") +
       ligneDetail("OS ENSFEA", sub.os_ensfea, "part de l'ENSFEA") +
-      ligneDetail("OS total", sub.os_etablissement + sub.os_ensfea,
-        `${nf(sub.participants_indiv)} participants individuels, ${nf(sub.participants_groupes)} en groupe`);
+      ligneDetail("OS experts invités", sub.os_experts || 0,
+        `${euros(sub.os_expert_forfait ?? 100)} × ${nf(sub.experts_os || 0)} expert${(sub.experts_os || 0) > 1 ? "s" : ""}`) +
+      ligneDetail("OS total", sub.os_etablissement + sub.os_ensfea + (sub.os_experts || 0),
+        `${nf(sub.participants_indiv)} participants individuels, ${nf(sub.participants_groupes)} en groupe, ${nf(sub.experts_os || 0)} experts`);
   }
 
   // --- Carte des pays d'accueil --------------------------------------------------
@@ -1352,7 +1355,7 @@
     const reperes = fond.pays.filter((f) => f.c && index[f.iso2]).map((f) =>
       `<circle class="carte-pays carte-pays--actif carte-repere${etatPays(f.iso2)}" cx="${f.c[0]}" cy="${f.c[1]}" r="6" fill="${couleur(index[f.iso2].total)}" data-pays="${f.iso2}" ${infobulle(f.nom, lignesPays(index[f.iso2]), -1)}></circle>`).join("");
     document.getElementById("dash-carte").innerHTML =
-      `<svg viewBox="0 0 ${fond.largeur} ${fond.hauteur}" role="img" aria-label="Carte des mobilités par pays d'accueil">${paths}${reperes}</svg>`;
+      `<svg viewBox="0 0 ${fond.largeur} ${fond.hauteur}" role="img" aria-label="Carte des mobilités par pays (pays d'accueil, pays d'origine pour les experts invités)">${paths}${reperes}</svg>`;
     document.getElementById("dash-carte-legende").innerHTML =
       `<span>1</span>${PALETTE_CARTE.map((c) => `<i style="background:${c}"></i>`).join("")}<span>${nf(max)} mobilités</span>` +
       `<i class="carte-legende-aucune" style="background:${GRIS_CARTE}"></i><span>aucune</span>`;
