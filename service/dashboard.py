@@ -27,6 +27,7 @@ DOCS = {
     "apprenants": kit.GRIST_DOC_ID,
     "groupes": os.environ.get("GRIST_DOC_ID_GROUPE") or kit.GRIST_DOC_ID,
     "personnel": os.environ.get("GRIST_DOC_ID_PERSONNEL") or kit.GRIST_DOC_ID,
+    "experts": os.environ.get("GRIST_DOC_ID_EXPERT") or kit.GRIST_DOC_ID,
 }
 SUFFIXES = ("champs", "annotations", "dossiers")
 

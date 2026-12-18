@@ -22,6 +22,8 @@ import os
 import re
 import unicodedata
 from datetime import datetime, timezone
+from functools import cache
+from pathlib import Path
 
 # =====================================================================
 # 1. SOURCES : tables et colonnes Grist
@@ -36,6 +38,7 @@ DEMARCHES = {
     "apprenants": {"numero": 128447, "libelle": "Apprenants"},
     "personnel": {"numero": 156966, "libelle": "Personnel"},
     "groupes": {"numero": 156967, "libelle": "Groupes"},
+    "experts": {"numero": 162163, "libelle": "Experts invités"},
 }
 TYPES = tuple(DEMARCHES)
 
@@ -69,6 +72,11 @@ COL_PAYS = "pays_d_accueil_code"                           # (_champs) code ISO 
 # Valeur de COL_TYPE_PERSONNEL qui ne donne pas droit au soutien organisationnel
 # (comparaison sans casse ni accents, sur le début du mot : « Accompagnateur·rice » convient)
 TYPE_PERSONNEL_SANS_OS = "accompagnateur"
+# Experts invités (mobilité entrante) : pays d'ORIGINE de l'expert, en toutes lettres (« Finlande »),
+# converti en code ISO avec les noms de la carte (static/data/carte-europe.json)
+COL_PAYS_EXPERT = "pays_nom"                               # (_champs, experts)
+# Soutien organisationnel des experts invités : forfait fixe par expert (€), hors parts établissement / ENSFEA
+FORFAIT_OS_EXPERT = float(os.environ.get("FORFAIT_OS_EXPERT", "100"))
 
 # Dossiers DN non comptés (ni mobilité, ni bourse, ni forfait)
 ETATS_EXCLUS = {"refuse", "sans_suite"}
@@ -85,6 +93,8 @@ def colonnes_lues(type_mob: str) -> dict:
         annotations += [COL_PAMO_APPRENANT]
     if type_mob == "personnel":
         champs += [COL_TYPE_PERSONNEL]
+    if type_mob == "experts":
+        champs = [COL_ETABLISSEMENT, COL_DATE_DEBUT, COL_PAYS_EXPERT]
     return {"champs": champs, "annotations": annotations, "dossiers": [COL_ETAT]}
 
 
@@ -129,6 +139,24 @@ def est_renseigne(valeur) -> bool:
     return bool(texte(valeur))
 
 
+@cache
+def _codes_pays() -> dict:
+    """Nom de pays simplifié -> code ISO, d'après les noms de la carte (« finlande » -> « FI »)."""
+    chemin = Path(__file__).resolve().parent.parent / "static" / "data" / "carte-europe.json"
+    try:
+        noms = json.loads(chemin.read_text(encoding="utf-8"))["noms"]
+    except (OSError, ValueError, KeyError):
+        return {}
+    return {cle(nom): code for code, nom in noms.items()}
+
+
+def code_pays(type_mob: str, champ: dict) -> str:
+    """Code ISO du pays de la mobilité : pays d'accueil, ou pays d'origine pour un expert invité."""
+    if type_mob == "experts":
+        return _codes_pays().get(cle(champ.get(COL_PAYS_EXPERT) or ""), "")
+    return texte(champ.get(COL_PAYS)).upper()
+
+
 def annee(valeur) -> str:
     """Année d'une date Grist (horodatage en secondes) ou d'un texte « 2026-03-14 »."""
     if isinstance(valeur, (int, float)) and not isinstance(valeur, bool) and valeur:
@@ -169,8 +197,11 @@ def participants_pamo(type_mob: str, champ: dict, annot: dict) -> int:
 def participants_os(type_mob: str, champ: dict) -> int:
     """Participants ouvrant droit au soutien organisationnel (OS) :
     - personnel accompagnateur (type_de_mobilite_de_personnel) : 0, pas d'OS
+    - expert invité : 0 ici (forfait fixe à part, voir soutien_organisationnel())
     - sinon : tous les participants de la mobilité (voir participants())"""
     if type_mob == "personnel" and cle(champ.get(COL_TYPE_PERSONNEL) or "").startswith(cle(TYPE_PERSONNEL_SANS_OS)):
+        return 0
+    if type_mob == "experts":
         return 0
     return participants(type_mob, champ)
 
@@ -187,7 +218,7 @@ def mobilite(type_mob: str, champ: dict, annot: dict, dossier: dict) -> dict | N
         "participants_pamo": participants_pamo(type_mob, champ, annot),
         "participants_os": participants_os(type_mob, champ),
         "montant": nombre(annot.get(COL_MONTANT)),
-        "pays": texte(champ.get(COL_PAYS)).upper(),
+        "pays": code_pays(type_mob, champ),
     }
 
 
@@ -280,18 +311,22 @@ def soutien_organisationnel(mobilites: list, projets_retenus: list) -> dict:
         OS ENSFEA        = OS_Ensfea_indiv × participants individuels
                          + OS_Ensfea_groupe × participants des groupes
         OS total         = OS établissement + OS ENSFEA
+        OS experts       = FORFAIT_OS_EXPERT (100 €) × experts invités, en plus
     Participants individuels = apprenants + personnel (1 par dossier), SAUF le personnel
     accompagnateur, qui ne donne pas d'OS (voir participants_os())."""
     indiv = nb_participants(mobilites, ("apprenants", "personnel"), "participants_os")
     groupes = nb_participants(mobilites, ("groupes",), "participants_os")
     etab = forfait(projets_retenus, "os_etab_indiv") * indiv + forfait(projets_retenus, "os_etab_groupe") * groupes
     ensfea = forfait(projets_retenus, "os_ensfea_indiv") * indiv + forfait(projets_retenus, "os_ensfea_groupe") * groupes
-    return {"etablissement": etab, "ensfea": ensfea, "total": etab + ensfea,
-            "participants_indiv": indiv, "participants_groupes": groupes}
+    nb_experts = sum(1 for m in mobilites if m["type"] == "experts")
+    experts = FORFAIT_OS_EXPERT * nb_experts
+    return {"etablissement": etab, "ensfea": ensfea, "experts": experts, "total": etab + ensfea + experts,
+            "participants_indiv": indiv, "participants_groupes": groupes, "experts_nb": nb_experts}
 
 
 def par_pays(mobilites: list) -> list[dict]:
-    """Par pays d'accueil (code ISO) : nombre de mobilités par type, du plus grand au plus petit.
+    """Par pays (code ISO) : nombre de mobilités par type, du plus grand au plus petit.
+    Pays d'accueil pour les mobilités sortantes, pays d'origine pour les experts invités.
     Une mobilité de groupe compte pour 1 (comme dans les tuiles), quel que soit l'effectif.
     Pays non renseigné : code vide (affiché « Non renseigné » dans l'interface)."""
     lignes: dict = {}
@@ -349,7 +384,8 @@ def indicateurs(tous_projets: list, toutes_mobilites: list,
             "codes_projet": [p["projet"] for p in tous_projets],
             "code_projet_defaut": CODE_PROJET_DEFAUT,
             "annees": sorted({m["annee"] for m in toutes_mobilites if m["annee"]}, reverse=True),
-            "types": [{"valeur": t, "libelle": DEMARCHES[t]["libelle"]} for t in ("apprenants", "personnel", "groupes")],
+            "types": [{"valeur": t, "libelle": DEMARCHES[t]["libelle"]}
+                      for t in ("apprenants", "personnel", "groupes", "experts")],
             "pays": sorted({m["pays"] or PAYS_NON_RENSEIGNE for m in toutes_mobilites}),
         },
         "totaux": {
@@ -357,6 +393,7 @@ def indicateurs(tous_projets: list, toutes_mobilites: list,
             "apprenants": compte("apprenants"),
             "personnel": compte("personnel"),
             "groupes": compte("groupes"),
+            "experts": compte("experts"),
             "participants_groupes": os_["participants_groupes"],
         },
         "par_type": {t: sum(1 for m in mob_tous_types if m["type"] == t) for t in TYPES},
@@ -375,6 +412,9 @@ def indicateurs(tous_projets: list, toutes_mobilites: list,
             "pamo_participants": pamo["participants"],
             "os_etablissement": round(os_["etablissement"]),
             "os_ensfea": round(os_["ensfea"]),
+            "os_experts": round(os_["experts"]),
+            "os_expert_forfait": FORFAIT_OS_EXPERT,
+            "experts_os": os_["experts_nb"],
             "participants_indiv": os_["participants_indiv"],
             "participants_groupes": os_["participants_groupes"],
         },
@@ -404,11 +444,16 @@ if __name__ == "__main__":
                                COL_TYPE_PERSONNEL: "Accompagnateur"},
                               {"dossier_number": 21, COL_ETABLISSEMENT: "Lycée B",
                                COL_TYPE_PERSONNEL: "Formation"}], [], [])
+        + mobilites_demarche("experts",
+                             [{"dossier_number": 30, COL_ETABLISSEMENT: "Lycée A", COL_PAYS_EXPERT: "Finlande"}],
+                             [{"dossier_number": 30, COL_MONTANT: 800}], [])
     )
     s = indicateurs(financier, mob)["subvention"]
-    assert s["engagee"] == round(2000 + 1500.5 + 10_000)              # dossier 3 refusé
+    assert s["engagee"] == round(2000 + 1500.5 + 10_000 + 800)        # dossier 3 refusé ; expert inclus
     assert s["pamo"] == 125 * (1 + 3)                                  # 1 apprenant + 3 en groupe
     # OS individuel : 2 apprenants + 1 personnel (l'accompagnateur ne compte pas)
     assert s["os_etablissement"] == 133 * 3 + 66 * 12
     assert s["os_ensfea"] == 217 * 3 + 34 * 12
+    assert s["os_experts"] == 100 and s["experts_os"] == 1             # forfait fixe par expert
+    assert {p["code"] for p in indicateurs(financier, mob)["par_pays"]} >= {"FI"}  # pays d'origine de l'expert
     print("Règles vérifiées :", s)
