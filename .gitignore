@@ -11,3 +11,4 @@ __pycache__/
 .env
 colonnes_grist.txt
 verification.txt
+snapshots/

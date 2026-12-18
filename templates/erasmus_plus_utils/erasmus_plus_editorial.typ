@@ -19,6 +19,11 @@
 // gris seulement : les templates l'entourent parfois de _..._ (italique)
 #let englishStyling(english) = text(fill: gris, english)
 #let en(t) = text(fill: gris, style: "italic", t)
+// élément de bloc répétable : texte, ou (texte: fr, traduction: en) -> traduction en gris italique dessous
+#let traduit(x) = if type(x) == dictionary {
+  let t = x.at("traduction", default: "")
+  [#x.at("texte", default: "")#if t != "" [ \ #en(t)]]
+} else { x }
 #let tr(t, activate: true) = if activate and is_translatable(t) { translate(t) } else { none }
 
 // données insérées depuis Grist : noir gras ; manquante en rouge

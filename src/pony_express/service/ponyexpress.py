@@ -1,5 +1,6 @@
 from typing import Callable
 
+from pony_express.service import kit
 from pony_express.service.pdf import generate_pdf
 from pony_express.service.grist import GristService
 from pony_express.service.utils import TEMPLATES_FOLDER_PATH
@@ -20,6 +21,7 @@ def generate_pdf_from_grist(
         grist_self_hosted_server: None | str = None,
         grist_pdf_column: None | str = None
 ):
+    kit.reset_cache()  # tables annexes relues à chaque génération (données à jour)
     grist_service = GristService(grist_doc_id, grist_team_site, grist_self_hosted_server)
     records = grist_service.get_grist_data(grist_table, data_enum, should_be_exported)
     data_to_upload = []

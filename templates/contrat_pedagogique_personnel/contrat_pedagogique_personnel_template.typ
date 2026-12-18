@@ -175,7 +175,7 @@
   ]
 
   #for acquis in acquis_list {
-    [- #acquis]
+    [- #traduit(acquis)]
   }
 
 ]
@@ -190,7 +190,7 @@
   ]
     
   #for activity in activites {
-    [- #activity]
+    [- #traduit(activity)]
   }
 ]
 
@@ -203,7 +203,7 @@
 
 #chap[
   #for tutoring in tutorings {
-    [- #tutoring]
+    [- #traduit(tutoring)]
   }
 ]
 

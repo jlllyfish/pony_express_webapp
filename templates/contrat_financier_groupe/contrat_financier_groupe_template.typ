@@ -196,6 +196,9 @@ Si l’organisation accepte de prolonger la période de mobilité par écrit, le
     #custom_data(option_libelle). L’organisme accordera aux participants le soutien requis sous la forme d’une contribution en nature.
 
     #reliquat
+  ] else if option_prise_en_charge == "Option 2 bis" [
+    // transport et hébergement pris en charge, reliquat versé : le RIB reste affiché
+    #custom_data(option_libelle). L’organisme bénéficiaire prend en charge directement le transport (frais de voyage) et l’hébergement (frais de séjour) et verse le reliquat des frais de séjour directement aux participants.
   ] else if option_prise_en_charge == "Option 3 transport" [
     #custom_data(option_libelle). L’organisme fournira aux participants le soutien requis sous la forme d’un paiement du montant suivant : #custom_data(frais_sejour) euros et sous la forme d’une contribution en nature pour les frais de transport.
 

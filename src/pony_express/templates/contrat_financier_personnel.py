@@ -1,16 +1,23 @@
 """Contrat financier Erasmus+ pour la mobilité du personnel (démarche DN 156966) : même modèle que les apprenants."""
-import json
 import os
 import re
 from copy import deepcopy
-from datetime import datetime
-from enum import Enum
 
 from slugify import slugify
 
-from pony_express.service.grist import GristService
 from pony_express.service.ponyexpress import generate_pdf_from_grist
-from pony_express.service.utils import clean_text, get_date_from_timestamp
+from pony_express.service.kit import (
+    adresse_lisible,
+    apply_references,
+    build_enum,
+    build_reference_tables,
+    premier_prenom,
+    set_date,
+    set_duree,
+    set_joined,
+    set_montant,
+    value,
+)
 
 # Accès au document Grist
 GRIST_SERVER = os.environ["GRIST_SERVER"]
@@ -43,8 +50,8 @@ PRINCIPALE = {
     "participant_prenom": "prenom",
     "participant_date_naissance": "date_de_naissance",
     "participant_adresse": "adresse_du_participant",  # champ adresse DN (JSON)
-    "participant_telephone": "numero_de_telephone",
-    "participant_email": "adresse_electronique",
+    "participant_telephone": "numero_de_telephone_du_participant",
+    "participant_email": "adresse_electronique_du_participant",
     "type_activite": "type_de_mobilite_de_personnel",
     "date_debut": "date_debut_activite_hors_jours_de_voyage",
     "date_fin": "date_fin_activite_hors_jours_de_voyage",
@@ -113,29 +120,6 @@ CONSTANTES = {
 # =====================================================================
 
 
-def build_enum(name: str, principale: dict, jointes: dict, module: str = __name__) -> Enum:
-    """Enum attendue par PonyExpress : nom = paramètre Typst, valeur = colonne ou "Table.colonne".
-    `module` : module qui déclare l'Enum (check_mapping.py la cherche dans le module de la config)."""
-    members = dict(principale)
-    for table, columns in jointes.items():
-        for param, column in columns.items():
-            if param in members:
-                raise ValueError(f"Paramètre déclaré deux fois : {param}")
-            members[param] = f"{table}.{column}"
-    return Enum(name, members, module=module)
-
-
-def build_reference_tables(references: dict) -> dict:
-    """Colonnes attendues dans chaque table de référence (contrôlées par check_mapping.py)."""
-    tables = {}
-    for table, ref in references.items():
-        expected = list(dict.fromkeys(ref["champs"].values()))
-        if ref["lien"] and ref["lien"][1] != "id" and ref["lien"][1] not in expected:
-            expected.append(ref["lien"][1])
-        tables[table] = expected
-    return tables
-
-
 PERSON_DATA = build_enum("PERSON_DATA", PRINCIPALE, JOINTES, module=__name__)
 EXTRA_TABLES = build_reference_tables(REFERENCES)
 
@@ -165,7 +149,7 @@ def apply_data_transformation(data: dict) -> dict:
     set_joined(transformed, "participant_nom_complet", [prenoms, nom], " ")
     transformed["participant_premier_prenom"] = premier_prenom(prenoms)
 
-    apply_references(transformed, data)
+    apply_references(transformed, data, REFERENCES)
     set_joined(transformed, "organisme_envoi_representant_nom_complet",
                [transformed.get("envoi_direction_prenom", ""), transformed.get("envoi_direction_nom", "").upper()], " ")
 
@@ -183,14 +167,14 @@ def apply_data_transformation(data: dict) -> dict:
         transformed["montant_global"] = transformed["montant_bourse"]
 
     # menu à choix simple de DN : libellé affiché en gras + code testé par le template
-    #   "Option 1", "Option 2", "Option 3 transport" (transport pris en charge par l'EPL),
+    #   "Option 1", "Option 2", "Option 2 bis" (RIB affiché), "Option 3 transport" (transport pris en charge par l'EPL),
     #   "Option 3 sejour" (frais de séjour pris en charge par l'EPL)
     libelle = value(data, "option_prise_en_charge")
     transformed.pop("option_prise_en_charge", None)
-    option = re.search(r"option\s*(\d)", libelle, re.IGNORECASE)
+    option = re.search(r"option\s*(\d)(\s*bis)?", libelle, re.IGNORECASE)
     if option:
         transformed["option_libelle"] = libelle
-        code = f"Option {option.group(1)}"
+        code = f"Option {option.group(1)}" + (" bis" if option.group(2) else "")  # « Option 2 bis »
         if code == "Option 3":
             sans_accents = libelle.lower().replace("é", "e")
             code += " transport" if "transport" in sans_accents else " sejour" if "sejour" in sans_accents else ""
@@ -205,117 +189,11 @@ def apply_data_transformation(data: dict) -> dict:
             transformed.pop(param)
         elif isinstance(val, str) and val.endswith(" is not in GRIST"):
             transformed.pop(param)
+    # Option 2 (contribution en nature) : pas de versement, donc pas de RIB (bloc masqué par le template)
+    if transformed.get("option_prise_en_charge") == "Option 2":
+        for param in ("banque_nom", "banque_titulaire", "banque_iban", "banque_bic"):
+            transformed[param] = ""
     return transformed
-
-
-# =====================================================================
-# Outils
-# =====================================================================
-
-
-def adresse_lisible(texte: str) -> str:
-    """Champ adresse de DN (JSON) -> « 44 Allées Charles de Fitte 31300 Toulouse » ; texte simple inchangé."""
-    if not texte.startswith("{"):
-        return texte
-    try:
-        adresse = json.loads(texte)
-    except ValueError:
-        return texte
-    label = (adresse.get("address") or {}).get("label")
-    if label:
-        return label
-    commune = adresse.get("commune") or {}
-    return " ".join(x for x in (commune.get("postalCode"), commune.get("name")) if x)
-
-
-def fetch_table(table: str) -> list[dict]:
-    """Lit une table Grist entière (remplacée par check_mapping.py en mode hors-ligne)."""
-    return GristService(GRIST_DOC_ID, GRIST_TEAM_SITE, GRIST_SERVER).get_table_records(table)
-
-
-def premier_prenom(prenoms: str) -> str:
-    """"Pauline, Marie, Gilda" -> "Pauline" (premier prénom seulement)."""
-    return prenoms.split(",")[0].strip()
-
-
-def value(row: dict, key: str) -> str:
-    """Texte nettoyé ; "" si la colonne est vide ou introuvable."""
-    text = clean_text(row.get(key))
-    return "" if text.endswith(" is not in GRIST") else text
-
-
-def set_date(data: dict, key: str) -> None:
-    """Date au format jj.mm.aaaa ; si absente ou illisible : [donnée manquante]."""
-    try:
-        jour = datetime.strptime(get_date_from_timestamp(data[key]), "%d-%m-%y")
-        data[key] = jour.strftime("%d.%m.%Y")
-    except (KeyError, TypeError, ValueError):
-        data.pop(key, None)
-
-
-def set_duree(data: dict, key: str, debut: str, fin: str) -> None:
-    """Durée en jours, bornes incluses (dates déjà passées par set_date) ; sinon [donnée manquante]."""
-    try:
-        jours = (datetime.strptime(data[fin], "%d.%m.%Y")
-                 - datetime.strptime(data[debut], "%d.%m.%Y")).days + 1
-    except (KeyError, TypeError, ValueError):
-        data.pop(key, None)
-        return
-    if jours > 0:
-        data[key] = f"{jours} jour{'s' if jours > 1 else ''}"
-    else:
-        data.pop(key, None)
-
-
-def set_joined(data: dict, key: str, values: list, separator: str = ", ") -> None:
-    """Assemble les valeurs renseignées ; si aucune : [donnée manquante]."""
-    parts = [part for part in values if part]
-    if parts:
-        data[key] = separator.join(parts)
-    else:
-        data.pop(key, None)
-
-
-def set_montant(data: dict, key: str, source: dict) -> None:
-    """1140 -> "1 140" ; 1140.5 -> "1 140,50" ; vide : [donnée manquante]."""
-    raw = value(source, key).replace(" ", "").replace(",", ".")
-    try:
-        montant = float(raw)
-    except ValueError:
-        data.pop(key, None)
-        return
-    texte = f"{montant:,.2f}".replace(",", " ").replace(".", ",")
-    data[key] = texte[:-3] if texte.endswith(",00") else texte
-
-
-_reference_cache: dict[str, list[dict]] = {}
-
-
-def get_reference(table: str, lien, data: dict) -> dict | None:
-    """Ligne de la table de référence correspondant au dossier (None si aucune ou ambiguë)."""
-    if table not in _reference_cache:
-        _reference_cache[table] = fetch_table(table)
-    rows = _reference_cache[table]
-    if lien is None:
-        return rows[0] if len(rows) == 1 else None
-    param, column = lien
-    wanted = value(data, param).casefold()
-    if not wanted:
-        return None
-    matches = [r for r in rows if clean_text(r.get(column)).casefold() == wanted]
-    return matches[0] if len(matches) == 1 else None
-
-
-def apply_references(transformed: dict, data: dict) -> None:
-    """Remplit les champs des tables de référence ; sans correspondance : [donnée manquante]."""
-    for table, ref in REFERENCES.items():
-        row = get_reference(table, ref["lien"], data) or {}
-        for param, column in ref["champs"].items():
-            text = value(row, column)
-            if text:
-                transformed[param] = text
-            else:
-                transformed.pop(param, None)
 
 
 if __name__ == "__main__":
