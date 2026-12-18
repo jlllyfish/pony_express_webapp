@@ -78,8 +78,11 @@ COL_PAYS_EXPERT = "pays_nom"                               # (_champs, experts)
 # Soutien organisationnel des experts invités : forfait fixe par expert (€), hors parts établissement / ENSFEA
 FORFAIT_OS_EXPERT = float(os.environ.get("FORFAIT_OS_EXPERT", "100"))
 
-# Dossiers DN non comptés (ni mobilité, ni bourse, ni forfait)
-ETATS_EXCLUS = {"refuse", "sans_suite"}
+# Dossiers DN comptés : en instruction ou acceptés, comme dans les pages de dossiers
+# (même variable ETATS_AFFICHES ; en construction, refusés et sans suite ne comptent pas)
+ETATS_COMPTES = {
+    e.strip() for e in os.environ.get("ETATS_AFFICHES", "en_instruction,accepte").split(",") if e.strip()
+}
 
 
 def colonnes_lues(type_mob: str) -> dict:
@@ -170,8 +173,13 @@ def annee(valeur) -> str:
 # =====================================================================
 
 def est_compte(dossier: dict) -> bool:
-    """Un dossier est compté sauf s'il est refusé ou classé sans suite."""
-    return texte(dossier.get(COL_ETAT)) not in ETATS_EXCLUS
+    """Un dossier est compté s'il est en instruction ou accepté (« Accepté » ou « accepte »)."""
+    return "_".join(cle_etat(dossier.get(COL_ETAT)).split()) in ETATS_COMPTES
+
+
+def cle_etat(valeur) -> str:
+    """« En instruction » -> « en instruction » (sans accents ni majuscules)."""
+    return unicodedata.normalize("NFKD", texte(valeur)).encode("ascii", "ignore").decode().lower()
 
 
 def participants(type_mob: str, champ: dict) -> int:
@@ -430,26 +438,29 @@ if __name__ == "__main__":
         mobilites_demarche("apprenants",
                            [{"dossier_number": 1, COL_ETABLISSEMENT: "Lycée A"},
                             {"dossier_number": 2, COL_ETABLISSEMENT: "Lycée A"},
-                            {"dossier_number": 3, COL_ETABLISSEMENT: "Lycée B"}],
+                            {"dossier_number": 3, COL_ETABLISSEMENT: "Lycée B"},
+                            {"dossier_number": 4, COL_ETABLISSEMENT: "Lycée B"}],
                            [{"dossier_number": 1, COL_MONTANT: 2000, COL_PAMO_APPRENANT: "Difficultés économiques"},
                             {"dossier_number": 2, COL_MONTANT: "1 500,50", COL_PAMO_APPRENANT: None},
-                            {"dossier_number": 3, COL_MONTANT: 900}],
-                           [{"dossier_number": 3, COL_ETAT: "refuse"}])
+                            {"dossier_number": 3, COL_MONTANT: 900}, {"dossier_number": 4, COL_MONTANT: 700}],
+                           [{"dossier_number": 1, COL_ETAT: "en_instruction"}, {"dossier_number": 2, COL_ETAT: "Accepté"},
+                            {"dossier_number": 3, COL_ETAT: "refuse"}, {"dossier_number": 4, COL_ETAT: "en_construction"}])
         + mobilites_demarche("groupes",
                              [{"dossier_number": 9, COL_ETABLISSEMENT: "Lycée B",
                                COL_EFFECTIF_GROUPE: 12, COL_PAMO_GROUPE: 3}],
-                             [{"dossier_number": 9, COL_MONTANT: 10_000}], [])
+                             [{"dossier_number": 9, COL_MONTANT: 10_000}], [{"dossier_number": 9, COL_ETAT: "accepte"}])
         + mobilites_demarche("personnel",
                              [{"dossier_number": 20, COL_ETABLISSEMENT: "Lycée A",
                                COL_TYPE_PERSONNEL: "Accompagnateur"},
                               {"dossier_number": 21, COL_ETABLISSEMENT: "Lycée B",
-                               COL_TYPE_PERSONNEL: "Formation"}], [], [])
+                               COL_TYPE_PERSONNEL: "Formation"}], [],
+                             [{"dossier_number": 20, COL_ETAT: "accepte"}, {"dossier_number": 21, COL_ETAT: "en_instruction"}])
         + mobilites_demarche("experts",
                              [{"dossier_number": 30, COL_ETABLISSEMENT: "Lycée A", COL_PAYS_EXPERT: "Finlande"}],
-                             [{"dossier_number": 30, COL_MONTANT: 800}], [])
+                             [{"dossier_number": 30, COL_MONTANT: 800}], [{"dossier_number": 30, COL_ETAT: "en_instruction"}])
     )
     s = indicateurs(financier, mob)["subvention"]
-    assert s["engagee"] == round(2000 + 1500.5 + 10_000 + 800)        # dossier 3 refusé ; expert inclus
+    assert s["engagee"] == round(2000 + 1500.5 + 10_000 + 800)        # 3 refusé, 4 en construction ; expert inclus
     assert s["pamo"] == 125 * (1 + 3)                                  # 1 apprenant + 3 en groupe
     # OS individuel : 2 apprenants + 1 personnel (l'accompagnateur ne compte pas)
     assert s["os_etablissement"] == 133 * 3 + 66 * 12
