@@ -17,9 +17,7 @@ import uuid
 
 from pathlib import Path
 
-import typst
-
-from pony_express.service.pdf import ROOT_PATH, create_call_to_template_string, fonts_path
+from pony_express.service.pdf import ROOT_PATH, compile_typ, create_call_to_template_string
 
 GENERATED_PATH = ROOT_PATH / "generated"
 
@@ -40,7 +38,8 @@ def generate_pdf(data: dict, template_folder: str, template_file_name: str, temp
         f'#import "{import_path}": *\n' + create_call_to_template_string(template_name, data),
         encoding="utf-8",
     )
-    typst.compile(str(typ_file), output=str(pdf_file), root=str(ROOT_PATH), font_paths=[fonts_path])
+    # moteur Typst de Pony_express : polices Marianne seules, sans les polices système (plus rapide)
+    compile_typ(typ_file, pdf_file)
     typ_file.unlink()  # conservé si la compilation échoue, pour debug
     return str(pdf_file)
 

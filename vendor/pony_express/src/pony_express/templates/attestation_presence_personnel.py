@@ -4,14 +4,19 @@ from copy import deepcopy
 
 from slugify import slugify
 
-from pony_express.service.grist import GristService
 from pony_express.service.ponyexpress import generate_pdf_from_grist
-from pony_express.service.utils import clean_text
+from pony_express.service.kit import (
+    apply_references,
+    build_enum,
+    build_reference_tables,
+    premier_prenom,
+    set_date,
+    set_duree,
+    set_joined,
+    value,
+)
 
 # outils communs (sans effet de bord sur les tables de ce module)
-from pony_express.templates.contrat_financier import (
-    build_enum, build_reference_tables, premier_prenom, set_date, set_duree, set_joined, value,
-)
 
 # Accès au document Grist
 GRIST_SERVER = os.environ["GRIST_SERVER"]
@@ -97,7 +102,7 @@ def apply_data_transformation(data: dict) -> dict:
     set_duree(transformed, "duree", "date_debut", "date_fin")
     set_joined(transformed, "pays_ville", [value(data, "pays"), value(data, "ville")])
     transformed["participant_premier_prenom"] = premier_prenom(value(data, "participant_prenom"))
-    apply_references(transformed, data)
+    apply_references(transformed, data, REFERENCES)
     transformed["mobilite"] = "MOBILITÉ DU PERSONNEL"  # en-tête de la page de garde
     # la personne responsable de l'organisme d'accueil signe à la date de fin de stage
     if "date_fin" in transformed:
@@ -115,46 +120,6 @@ def apply_data_transformation(data: dict) -> dict:
         elif isinstance(val, str) and val.endswith(" is not in GRIST"):
             transformed.pop(param)
     return transformed
-
-
-# =====================================================================
-# Outils
-# =====================================================================
-
-
-def fetch_table(table: str) -> list[dict]:
-    """Lit une table Grist entière (remplacée par check_mapping.py en mode hors-ligne)."""
-    return GristService(GRIST_DOC_ID, GRIST_TEAM_SITE, GRIST_SERVER).get_table_records(table)
-
-
-_reference_cache: dict[str, list[dict]] = {}
-
-
-def get_reference(table: str, lien, data: dict) -> dict | None:
-    """Ligne de la table de référence correspondant au dossier (None si aucune ou ambiguë)."""
-    if table not in _reference_cache:
-        _reference_cache[table] = fetch_table(table)
-    rows = _reference_cache[table]
-    if lien is None:
-        return rows[0] if len(rows) == 1 else None
-    param, column = lien
-    wanted = value(data, param).casefold()
-    if not wanted:
-        return None
-    matches = [r for r in rows if clean_text(r.get(column)).casefold() == wanted]
-    return matches[0] if len(matches) == 1 else None
-
-
-def apply_references(transformed: dict, data: dict) -> None:
-    """Remplit les champs des tables de référence ; sans correspondance : [donnée manquante]."""
-    for table, ref in REFERENCES.items():
-        row = get_reference(table, ref["lien"], data) or {}
-        for param, column in ref["champs"].items():
-            text = value(row, column)
-            if text:
-                transformed[param] = text
-            else:
-                transformed.pop(param, None)
 
 
 if __name__ == "__main__":

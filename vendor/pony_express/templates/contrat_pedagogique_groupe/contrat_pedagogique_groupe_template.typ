@@ -12,7 +12,8 @@
 #let paragraphes(lignes) = if type(lignes) == array { lignes.map(l => par(l)).join() } else { lignes }
 
 // rubrique d'une activité : petit intitulé collé au texte qui suit
-#let rubrique(label, contenu) = block(above: 11pt, below: 0pt, {
+// traduction (facultative) : en gris italique sous le texte français
+#let rubrique(label, contenu, traduction: none) = block(above: 11pt, below: 0pt, {
   block(below: 6pt, sticky: true, {
     text(6.5pt, weight: "bold", fill: navy, tracking: 0.08em, upper(label))
     h(4pt)
@@ -20,6 +21,10 @@
   })
   set list(spacing: 0.6em)
   block(above: 0pt, puces(contenu))
+  if traduction not in (none, "") {
+    set text(fill: gris, style: "italic")
+    block(above: 6pt, puces(traduction))
+  }
 })
 
 // fiche personne : nom, intitulé du poste, mail, téléphone
@@ -133,8 +138,8 @@
         #text(12pt, weight: "bold", fill: navy)[Activité #(i + 1)#if "titre" in a [ : #a.titre]]
         #h(5pt) #text(9pt, en[Activity #(i + 1)])
       ]
-      #rubrique("Méthodes et tâches", a.at("methodes", default: missing_data))
-      #rubrique("Acquis d’apprentissage", a.at("acquis", default: missing_data))
+      #rubrique("Méthodes et tâches", a.at("methodes", default: missing_data), traduction: a.at("methodes_en", default: none))
+      #rubrique("Acquis d’apprentissage", a.at("acquis", default: missing_data), traduction: a.at("acquis_en", default: none))
     ]
   ]
 ]

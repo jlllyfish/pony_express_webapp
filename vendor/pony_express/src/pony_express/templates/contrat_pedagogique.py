@@ -1,13 +1,25 @@
 import os
 from copy import deepcopy
-from datetime import datetime
-from enum import Enum
 
 from slugify import slugify
 
-from pony_express.service.grist import GristService
 from pony_express.service.ponyexpress import generate_pdf_from_grist
-from pony_express.service.utils import clean_text, get_date_from_timestamp, group_blocks
+from pony_express.service.kit import (
+    apply_references,
+    build_enum,
+    build_extra_tables,
+    build_reference_tables,
+    get_blocks,
+    get_responsables_accueil,
+    is_true,
+    premier_prenom,
+    set_date,
+    set_duree,
+    set_joined,
+    set_list,
+    set_people,
+    value,
+)
 
 # Accès au document Grist
 GRIST_SERVER = os.environ["GRIST_SERVER"]
@@ -32,8 +44,6 @@ TABLE_ACCOMPAGNATEURS = (
     f"Demarche_{DEMARCHE}_repetable_informations_personnelles_accompagnateur"
 )
 TABLE_ETABLISSEMENTS = "Etablissements"
-BLOCK_KEY = "dossier_number"  # numéro de dossier dans les tables de blocs
-BLOCK_ORDER = "block_row_index"  # ordre des blocs
 
 
 # =====================================================================
@@ -79,10 +89,11 @@ JOINTES = {
         "organisation_accueil_adresse": "adresse_organisme_d_accueil",
         "organisation_accueil_email": "mail_organisme_d_accueil",
         "organisation_accueil_telephone": "telephone_organisme_d_accueil",
-        "tuteur_nom": "nom_tuteur",
-        "tuteur_prenom": "prenom_tuteur",
-        "tuteur_email": "mail_tuteur",
-        "tuteur_telephone": "numero_de_telephone_tuteur",
+        "tuteur_nom": "nom_tuteur_organisme_d_envoi",
+        "tuteur_prenom": "prenom_tuteur_organisme_d_envoi",
+        "tuteur_fonction": "fonction_tuteur_organisme_d_envoi",
+        "tuteur_email": "mail_tuteur_organisme_d_envoi",
+        "tuteur_telephone": "numero_de_telephone_tuteur_organisme_d_envoi",
         "contact_admin_identique": "le_contact_administratif_est_le_meme_que_tuteur",
         "contact_admin_nom": "nom_contact_administratif",
         "contact_admin_prenom": "prenom_contact_administratif",
@@ -92,6 +103,7 @@ JOINTES = {
         # organisme d'accueil : responsable, puis contact / tuteur / contact d'urgence
         "accueil_resp_nom": "nom_responsable_organisme_d_accueil",
         "accueil_resp_prenom": "prenom_responsable_organisme_d_accueil",
+        "accueil_resp_fonction": "fonction_responsable_organisme_d_accueil",
         "accueil_resp_email": "mail_responsable_organisme_d_accueil",
         "accueil_resp_telephone": "telephone_responsable_organisme_d_accueil",
         "accueil_resp_est_contact": "la_personne_responsable_de_l_organisme_d_accueil_est_egalement_la_personne_de_contact",
@@ -100,21 +112,22 @@ JOINTES = {
         "accueil_contact_est_tuteur": "la_personne_de_contact_de_l_organisme_d_accueil_est_egalement_le_tuteur",
         "accueil_contact_est_urgence": "la_personne_de_contact_de_l_organisme_d_accueil_est_egalement_le_contact_d_urgence",
         "accueil_tuteur_est_urgence": "le_tuteur_de_l_organisme_d_accueil_est_egalement_le_contact_d_urgence",
-        "accueil_contact_nom": "nom",
-        "accueil_contact_prenom": "prenom",
-        "accueil_contact_email": "mail",
-        "accueil_contact_telephone": "telephone",
-        "accueil_tuteur_nom": "nom_1",
-        "accueil_tuteur_prenom": "prenom_1",
-        "accueil_tuteur_email": "mail_1",
-        "accueil_tuteur_telephone": "numero_de_telephone",
-        "accueil_urgence_nom": "nom_2",
-        "accueil_urgence_prenom": "prenom_2",
-        "accueil_urgence_email": "mail_2",
-        "accueil_urgence_telephone": "numero_de_telephone_1",
-        # Fonction (pas encore dans DN/Grist -> « [donnée manquante] ») : à ajouter ici
-        # "accueil_resp_fonction", "accueil_contact_fonction",
-        # "accueil_tuteur_fonction", "accueil_urgence_fonction"
+        # personne de contact : DN réutilise l'intitulé « responsable organisme d'accueil » (suffixe _1)
+        "accueil_contact_nom": "nom_responsable_organisme_d_accueil_1",
+        "accueil_contact_prenom": "prenom_responsable_organisme_d_accueil_1",
+        "accueil_contact_fonction": "fonction_responsable_organisme_d_accueil_1",
+        "accueil_contact_email": "mail_responsable_organisme_d_accueil_1",
+        "accueil_contact_telephone": "telephone_responsable_organisme_d_accueil_1",
+        "accueil_tuteur_nom": "nom_tuteur_organisme_d_accueil",
+        "accueil_tuteur_prenom": "prenom_tuteur_organisme_d_accueil",
+        "accueil_tuteur_fonction": "fonction_tuteur_organisme_d_accueil",
+        "accueil_tuteur_email": "mail_tuteur_organisme_d_accueil",
+        "accueil_tuteur_telephone": "numero_de_telephone_tuteur_organisme_d_accueil",
+        "accueil_urgence_nom": "nom_contact_d_urgence_organisme_d_accueil",
+        "accueil_urgence_prenom": "prenom_contact_d_urgence_organisme_d_accueil",
+        "accueil_urgence_fonction": "fonction_contact_d_urgence_organisme_d_accueil",
+        "accueil_urgence_email": "mail_contact_d_urgence_organisme_d_accueil",
+        "accueil_urgence_telephone": "numero_de_telephone_contact_d_urgence_organisme_d_accueil",
     },
 }
 
@@ -122,9 +135,10 @@ JOINTES = {
 #   paramètre: (table, "colonne")              -> liste de textes
 #   paramètre: (table, {champ: "colonne"})     -> liste de fiches
 BLOCS = {
-    "acquis_list": (TABLE_ACQUIS, "titre_de_l_acquis_et_description"),
-    "activites": (TABLE_ACTIVITES, "titre_de_l_activite_et_description"),
-    "tutorings": (TABLE_ACTIVITES, "tutorat_et_suivi_de_cette_activite"),
+    # texte français + traduction anglaise facultative (affichée en gris italique sous le français)
+    "acquis_list": (TABLE_ACQUIS, {"texte": "acquis", "traduction": "traduction_acquis"}),
+    "activites": (TABLE_ACTIVITES, {"texte": "activite", "traduction": "traduction_activite"}),
+    "tutorings": (TABLE_ACTIVITES, {"texte": "tutorat_et_suivi_de_cette_activite", "traduction": "traduction_tutorat_et_suivi"}),
     "accompagnants": (
         TABLE_ACCOMPAGNATEURS,
         {
@@ -200,40 +214,7 @@ TUTEURS = [
 # =====================================================================
 
 
-def build_enum(name: str, principale: dict, jointes: dict) -> Enum:
-    """Enum attendue par PonyExpress : nom = paramètre Typst, valeur = colonne ou "Table.colonne"."""
-    members = dict(principale)
-    for table, columns in jointes.items():
-        for param, column in columns.items():
-            if param in members:
-                raise ValueError(f"Paramètre déclaré deux fois : {param}")
-            members[param] = f"{table}.{column}"
-    return Enum(name, members, module=__name__)
-
-
-def build_extra_tables(blocs: dict) -> dict:
-    """Colonnes attendues dans chaque table de blocs (contrôlées par check_mapping.py)."""
-    tables = {}
-    for table, columns in blocs.values():
-        expected = tables.setdefault(table, [BLOCK_KEY, BLOCK_ORDER])
-        for column in [columns] if isinstance(columns, str) else columns.values():
-            if column not in expected:
-                expected.append(column)
-    return tables
-
-
-def build_reference_tables(references: dict) -> dict:
-    """Colonnes attendues dans chaque table de reference (controlees par check_mapping.py)."""
-    tables = {}
-    for table, ref in references.items():
-        expected = list(dict.fromkeys(ref["champs"].values()))
-        if ref["lien"] and ref["lien"][1] != "id" and ref["lien"][1] not in expected:
-            expected.append(ref["lien"][1])
-        tables[table] = expected
-    return tables
-
-
-STUDENT_DATA = build_enum("STUDENT_DATA", PRINCIPALE, JOINTES)
+STUDENT_DATA = build_enum("STUDENT_DATA", PRINCIPALE, JOINTES, module=__name__)
 EXTRA_TABLES = build_extra_tables(BLOCS)
 EXTRA_TABLES.update(build_reference_tables(REFERENCES))
 
@@ -265,14 +246,15 @@ def apply_data_transformation(data: dict) -> dict:
         "tuteurs_legaux", []
     )  # aucun tuteur (majeur) : pas de rubrique
 
-    apply_references(transformed, data)
+    apply_references(transformed, data, REFERENCES)
     dossier = data.get("numero_dossier")
     for param, (table, columns) in BLOCS.items():
         blocks = get_blocks(table, dossier)
         if isinstance(columns, str):
             set_list(transformed, param, [block.get(columns) for block in blocks])
         else:
-            set_people(transformed, param, blocks, columns)
+            # fiche {texte, traduction} : ignorée sans texte français
+            set_people(transformed, param, blocks, columns, required="texte" if "texte" in columns else None)
     transformed.setdefault("accompagnants", [])  # aucun accompagnateur : pas de section
     for personne in transformed["accompagnants"]:
         # « du 19.10.2026 au 30.10.2026 » ; une date manquante -> [donnée manquante]
@@ -286,7 +268,7 @@ def apply_data_transformation(data: dict) -> dict:
         transformed["responsables_envoi"] = responsables
     else:
         transformed.pop("responsables_envoi", None)
-    accueil = get_responsables_accueil(data)
+    accueil = get_responsables_accueil(data, RESPONSABLES_ACCUEIL)
     if accueil:
         transformed["responsables_accueil"] = accueil
     else:
@@ -309,135 +291,6 @@ def apply_data_transformation(data: dict) -> dict:
 # Outils
 # =====================================================================
 
-_blocks_cache: dict[str, dict] = {}
-
-
-def fetch_table(table: str) -> list[dict]:
-    """Lit une table Grist entière (remplacée par check_mapping.py en mode hors-ligne)."""
-    return GristService(GRIST_DOC_ID, GRIST_TEAM_SITE, GRIST_SERVER).get_table_records(
-        table
-    )
-
-
-def get_blocks(table: str, dossier_number) -> list[dict]:
-    """Blocs répétables d'un dossier, dans l'ordre. Chaque table n'est lue qu'une fois."""
-    if table not in _blocks_cache:
-        _blocks_cache[table] = group_blocks(fetch_table(table), BLOCK_KEY, BLOCK_ORDER)
-    try:
-        return _blocks_cache[table].get(int(dossier_number), [])
-    except (TypeError, ValueError):
-        return []
-
-
-def premier_prenom(prenoms: str) -> str:
-    """"Pauline, Marie, Gilda" -> "Pauline" (premier prenom seulement)."""
-    return prenoms.split(",")[0].strip()
-
-
-def value(row: dict, key: str) -> str:
-    """Texte nettoyé ; "" si la colonne est vide ou introuvable."""
-    text = clean_text(row.get(key))
-    return "" if text.endswith(" is not in GRIST") else text
-
-
-def set_date(data: dict, key: str) -> None:
-    """Date au format jj.mm.aaaa ; si absente ou illisible : [donnée manquante]."""
-    try:
-        jour = datetime.strptime(get_date_from_timestamp(data[key]), "%d-%m-%y")
-        data[key] = jour.strftime("%d.%m.%Y")
-    except (KeyError, TypeError, ValueError):
-        data.pop(key, None)
-
-
-def set_duree(data: dict, key: str, debut: str, fin: str) -> None:
-    """Durée en jours, bornes incluses (dates déjà passées par set_date) ; sinon [donnée manquante]."""
-    try:
-        jours = (datetime.strptime(data[fin], "%d.%m.%Y")
-                 - datetime.strptime(data[debut], "%d.%m.%Y")).days + 1
-    except (KeyError, TypeError, ValueError):
-        data.pop(key, None)
-        return
-    if jours > 0:
-        data[key] = f"{jours} jour{'s' if jours > 1 else ''}"
-    else:
-        data.pop(key, None)
-
-
-def set_joined(data: dict, key: str, values: list, separator: str = ", ") -> None:
-    """Assemble les valeurs renseignées ("Espagne, Madrid") ; si aucune : [donnée manquante]."""
-    parts = [part for part in values if part]
-    if parts:
-        data[key] = separator.join(parts)
-    else:
-        data.pop(key, None)
-
-
-def set_list(data: dict, key: str, values: list) -> None:
-    """Liste de textes non vides ; si elle est vide : [donnée manquante]."""
-    values = [clean_text(v) for v in values if clean_text(v)]
-    if values:
-        data[key] = values
-    else:
-        data.pop(key, None)
-
-
-def set_people(
-    data: dict, key: str, rows: list[dict], columns, required: str | None = None
-) -> None:
-    """
-    Une fiche par ligne : {champ du template : colonne}.
-    `columns` : un dictionnaire commun à toutes les lignes, ou une liste (un par ligne).
-    Fiche ignorée si elle est vide (ou si le champ `required` est vide). Aucune fiche : [donnée manquante].
-    """
-    mappings = columns if isinstance(columns, list) else [columns] * len(rows)
-    people = [
-        {field: value(row, column) for field, column in mapping.items()}
-        for row, mapping in zip(rows, mappings)
-    ]
-    people = [p for p in people if (p[required] if required else any(p.values()))]
-    if people:
-        data[key] = people
-    else:
-        data.pop(key, None)
-
-
-_reference_cache: dict[str, list[dict]] = {}
-
-
-def get_reference(table: str, lien, data: dict) -> dict | None:
-    """Ligne de la table de reference correspondant au dossier (None si aucune ou ambigue)."""
-    if table not in _reference_cache:
-        _reference_cache[table] = fetch_table(table)
-    rows = _reference_cache[table]
-    if lien is None:
-        return rows[0] if len(rows) == 1 else None
-    param, column = lien
-    wanted = value(data, param).casefold()
-    if not wanted:
-        return None
-    matches = [r for r in rows if clean_text(r.get(column)).casefold() == wanted]
-    return matches[0] if len(matches) == 1 else None
-
-
-def apply_references(transformed: dict, data: dict) -> None:
-    """Remplit les champs des tables de reference ; sans correspondance : [donnee manquante]."""
-    for table, ref in REFERENCES.items():
-        row = get_reference(table, ref["lien"], data) or {}
-        for param, column in ref["champs"].items():
-            text = value(row, column)
-            if text:
-                transformed[param] = text
-            else:
-                transformed.pop(param, None)
-
-
-def is_true(row: dict, key: str) -> bool:
-    """Case a cocher Grist : True, "true", "oui", 1..."""
-    raw = row.get(key)
-    if isinstance(raw, bool):
-        return raw
-    return value(row, key).lower() in ("true", "vrai", "oui", "yes", "1")
-
 
 def get_responsables_envoi(data: dict) -> list[dict]:
     """Tuteur, plus le contact administratif quand ce n'est pas la meme personne."""
@@ -446,6 +299,7 @@ def get_responsables_envoi(data: dict) -> list[dict]:
         "prenom": value(data, "tuteur_prenom"),
         "email": value(data, "tuteur_email"),
         "telephone": value(data, "tuteur_telephone"),
+        "fonction": value(data, "tuteur_fonction"),
         "responsabilites": "Tuteur",
     }]
     if not is_true(data, "contact_admin_identique"):
@@ -454,29 +308,13 @@ def get_responsables_envoi(data: dict) -> list[dict]:
             "prenom": value(data, "contact_admin_prenom"),
             "email": value(data, "contact_admin_email"),
             "telephone": value(data, "contact_admin_telephone"),
+            "fonction": value(data, "contact_admin_fonction"),
             "responsabilites": "Contact administratif",
         })
-    return [person for person in people if person["nom"]]
-
-
-def get_responsables_accueil(data: dict) -> list[dict]:
-    """Une fiche par personne : le responsable, puis celles qui sont d'autres personnes."""
-    people = []
-    for role, memes, prefixe in RESPONSABLES_ACCUEIL:
-        if any(is_true(data, drapeau) for drapeau in memes):
-            continue
-        person = {
-            "nom": value(data, prefixe + "_nom").upper(),
-            "prenom": value(data, prefixe + "_prenom"),
-            "email": value(data, prefixe + "_email"),
-            "telephone": value(data, prefixe + "_telephone"),
-            "responsabilites": role,
-        }
-        fonction = value(data, prefixe + "_fonction")
-        if fonction:  # sinon « [donnée manquante] »
-            person["fonction"] = fonction
-        if person["nom"]:
-            people.append(person)
+    people = [person for person in people if person["nom"]]
+    for person in people:  # fonction vide -> « [donnée manquante] »
+        if not person["fonction"]:
+            person.pop("fonction")
     return people
 
 
