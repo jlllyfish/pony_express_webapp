@@ -23,6 +23,7 @@ from service.dossiers import list_dossiers, list_etablissements
 from service.dashboard import donnees_dashboard
 from service.groupes import list_groupes
 from service.personnel import list_personnel
+from service.experts import list_experts
 from service.sante import etat_de_sante
 from service.generation import TEMPLATES, generate_document, generate_pieces
 
@@ -47,10 +48,10 @@ securite.init_app(app)
 
 # Pas de base de données : le doc Grist est la source de vérité.
 # Ce cache mémoire évite de retaper Grist à chaque requête ; un restart le reconstruit.
-_cache = {"dossiers": None, "groupes": None, "personnel": None}
+_cache = {"dossiers": None, "groupes": None, "personnel": None, "experts": None}
 
 
-CLE_CACHE = {"apprenants": "dossiers", "groupes": "groupes", "personnel": "personnel"}
+CLE_CACHE = {"apprenants": "dossiers", "groupes": "groupes", "personnel": "personnel", "experts": "experts"}
 
 
 def _moi() -> tuple[str, str]:
@@ -202,6 +203,21 @@ def api_personnel():
         # envoi / synchro DN possibles seulement si les identifiants DN sont configurés
         envoi={d: not configuration_manquante(d) for d in ("pedagogique_personnel", "financier_personnel")},
         synchro=demarche_configuree("personnel"),
+    )
+
+
+@app.get("/api/experts")
+def api_experts():
+    """Mobilités des experts invités (démarche 162163)."""
+    try:
+        if _cache["experts"] is None or request.args.get("refresh") == "1":
+            _cache["experts"] = list_experts()
+    except Exception as exc:  # noqa: BLE001
+        return jsonify({"error": str(exc)}), 500
+    return _liste(
+        "experts", _cache["experts"],
+        envoi={d: not configuration_manquante(d) for d in ("pedagogique_expert", "financier_expert")},
+        synchro=demarche_configuree("experts"),
     )
 
 

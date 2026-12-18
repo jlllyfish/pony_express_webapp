@@ -29,6 +29,8 @@ def vue_du_document(document: str) -> str:
         return "groupes"
     if document.endswith("_personnel"):
         return "personnel"
+    if document.endswith("_expert"):
+        return "experts"
     return "apprenants"
 
 

@@ -47,12 +47,11 @@
       recherche: "Rechercher",
     },
     experts: {
-      api: null,
-      bientot: "La page des mobilités d'experts invités est en préparation. Elle sera branchée dès que la démarche DN existera.",
-      documents: { pedagogique: "pedagogique", financier: "financier" },
-      libellePedagogique: "Kit péda + attestation",
+      api: "/api/experts",
+      documents: { pedagogique: "pedagogique_expert", financier: "financier_expert" },
+      libellePedagogique: "Contrat expert",
       titre: "Experts invités",
-      recherche: "",
+      recherche: "Rechercher",
     },
     dashboard: {
       api: null,
@@ -108,6 +107,21 @@
       nom: "contrat financier",
       champ: "envoye_financier",
       pdfs: [["financier_personnel", "contrat financier"]],
+    },
+    pedagogique_expert: {
+      court: "le contrat expert + attestation",
+      nom: "contrat expert invité et de l'attestation",
+      champ: "envoye_pedagogique",
+      pdfs: [
+        ["pedagogique_expert", "contrat expert invité"],
+        ["attestation_expert", "attestation de présence"],
+      ],
+    },
+    financier_expert: {
+      court: "le contrat financier",
+      nom: "contrat financier",
+      champ: "envoye_financier",
+      pdfs: [["financier_expert", "contrat financier"]],
     },
   };
 
@@ -435,14 +449,17 @@
       infos.push({ ic: ICO.badge, haut: d.type_mobilite || "Type ?", bas: "type de mobilité" });
       if (d.ville_accueil) infos.push({ ic: ICO.lieu, haut: d.ville_accueil, bas: "ville d'accueil" });
       if (d.type_transport) infos.push({ ic: tr.ic, haut: d.type_transport, bas: "transport", trajet: true });
+    } else if (vue === "experts") {
+      // mobilité entrante : format (présentiel, distanciel…) et ville d'origine de l'expert
+      infos.push({ ic: ICO.badge, haut: d.format_mobilite || "Format ?", bas: "format de la mobilité" });
+      if (d.ville_expert) infos.push({ ic: ICO.lieu, haut: d.ville_expert, bas: "ville de l'expert" });
     } else if (trajet) infos.push(trajet);
-    return {
-      titre: nom,
-      avatar: initiales(d),
-      infos,
-      resume: vue === "personnel" ? d.type_mobilite || "" : trajet ? trajet.haut : "",
-      resumeBas: vue === "personnel" ? "type de mobilité" : trajet ? "trajet" : "",
+    const resumes = {
+      personnel: [d.type_mobilite || "", "type de mobilité"],
+      experts: [d.format_mobilite || "", "format"],
     };
+    const [resume, resumeBas] = resumes[vue] || (trajet ? [trajet.haut, "trajet"] : ["", ""]);
+    return { titre: nom, avatar: initiales(d), infos, resume, resumeBas };
   }
 
   // Vue globale d'un dossier : les deux documents, quel que soit l'onglet actif
