@@ -137,6 +137,19 @@
   "Tuteur légal 1": "Legal guardian 1",
   "Tuteur légal 2": "Legal guardian 2",
   "Type d’activité":"Activity type",
+  // Experts invités
+  "Information sur l’activité": "Information about the activity",
+  "Information sur l’expert invité": "Information about the invited expert",
+  "Expert invité": "Invited expert",
+  "Qualifications": "Qualifications",
+  "Physique": "Physical",
+  "Hybride": "Blended",
+  "Virtuel": "Virtual",
+  "Activité / Session": "Activity / Session",
+  "Méthodologie et objectifs": "Methodology and objectives",
+  "Méthodologie": "Methodology",
+  "Objectifs": "Objectives",
+  "ID de la mobilité": "Mobility ID",
 )
 
 // cf : https://github.com/typst/typst/issues/2196#issuecomment-1728135476

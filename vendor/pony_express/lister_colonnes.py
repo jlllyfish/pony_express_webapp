@@ -28,7 +28,9 @@ etendues = []
 for table in tables:
     table = table.strip()
     trouvees = [t for t in existantes if t == table] or [t for t in existantes if t.startswith(table)]
-    etendues += trouvees or [table]
+    if not trouvees:
+        print(f"## {table} : aucune table de ce nom dans le document Grist (synchro faite ?)")
+    etendues += trouvees
 tables = list(dict.fromkeys(etendues))
 
 lignes = []

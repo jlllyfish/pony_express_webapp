@@ -1,10 +1,22 @@
 import os
 import pathlib
-import subprocess
+
+import typst
 
 ROOT_PATH = pathlib.Path(__file__).resolve().parents[3]
 generated_file_path = str(ROOT_PATH / "generated") + os.sep
-fonts_path = str(ROOT_PATH / "templates")
+# seules les polices utilisées (Marianne TTF) : sans les polices système, Typst démarre bien plus vite
+FONTS_PATH = ROOT_PATH / "templates" / "_fonts" / "Marianne_2022" / "fontes desktop" / "TTF"
+
+
+def compile_typ(typ_file, pdf_file) -> typst.Compiler:
+    """Compile un .typ en PDF avec le moteur Typst intégré à Python (pas de programme typst externe).
+    Renvoie le compilateur : check_mapping.py l'interroge ensuite (traductions manquantes)."""
+    compiler = typst.Compiler(input=str(typ_file), root=str(ROOT_PATH),
+                              font_paths=[str(FONTS_PATH)], ignore_system_fonts=True)
+    compiler.compile(output=str(pdf_file))
+    return compiler
+
 
 def generate_pdf(data: dict, template_folder: str, template_file_name: str, template_name: str,
                  generated_file_name: str):
@@ -18,7 +30,7 @@ def generate_pdf(data: dict, template_folder: str, template_file_name: str, temp
     import_path = os.path.relpath(template_path, generated_file_path).replace(os.sep, "/")
     with open(typ_file, "w", encoding="utf-8") as file:
         file.write(f'#import "{import_path}": *\n' + call_to_template)
-    subprocess.run(["typst", "compile", "--root", str(ROOT_PATH), typ_file, "--font-path", fonts_path], check=True)
+    compile_typ(typ_file, pdf_file)
     os.remove(typ_file)  # conservé si typst échoue, pour debug
     return pdf_file
 

@@ -18,7 +18,6 @@ import io
 import json
 import os
 import re
-import subprocess
 import sys
 import traceback
 from enum import Enum, EnumType
@@ -85,14 +84,11 @@ def typst_params(typ_file: Path, func: str) -> tuple[dict[str, str], bool]:
 
 
 # ---------------------------------------------------------------- Helpers
-def missing_translations(typ: Path) -> list[str]:
-    """Clés absentes du dictionnaire de traductions (si le template les marque <missing-translation>)."""
-    cmd = ["typst", "query", "--root", str(ROOT), "--font-path", str(TEMPLATES),
-           str(typ), "<missing-translation>", "--field", "value"]
-    p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+def missing_translations(compiler) -> list[str]:
+    """Clés absentes du dictionnaire de traductions (le template les marque <missing-translation>)."""
     try:
-        return list(dict.fromkeys(json.loads(p.stdout))) if p.returncode == 0 else []
-    except json.JSONDecodeError:
+        return list(dict.fromkeys(json.loads(compiler.query("<missing-translation>", field="value"))))
+    except Exception:
         return []
 
 
@@ -127,15 +123,47 @@ def walk(value, path=""):
 
 
 # ---------------------------------------------------------------- Main
+# tables Grist déjà lues : partagées entre les kits vérifiés dans la même exécution (-tout)
+CACHE_TABLES: dict = {}
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("config", help="nom du module dans src/pony_express/templates (ex: contrat_pedagogique)")
+    ap.add_argument("configs", nargs="+", metavar="config",
+                    help="module(s) de src/pony_express/templates (ex: contrat_pedagogique) ; plusieurs = vérification groupée")
     ap.add_argument("--records", help="JSON de lignes Grist (mode hors-ligne)")
     ap.add_argument("--limit", type=int, default=5, help="nb de lignes testées (défaut 5, 0 = toutes)")
     ap.add_argument("--table", action="append", default=[], metavar="NOM=FICHIER",
                     help="hors-ligne : contenu CSV/JSON d'une table annexe (répétable)")
     ap.add_argument("--compile", action="store_true", help="génère les .typ et PDF dans generated/_check/")
+    ap.add_argument("--snapshot", metavar="DOSSIER",
+                    help="enregistre les données envoyées à Typst (DOSSIER/<config>.json) pour comparer avant/après")
     args = ap.parse_args()
+    if len(args.configs) == 1:
+        sys.exit(1 if verifier(args.configs[0], args) else 0)
+    # plusieurs kits : un seul processus, chaque table Grist n'est lue qu'une fois
+    bilan = []
+    for config in args.configs:
+        print(f"\n==================== {config} ====================")
+        try:
+            n = verifier(config, args)
+            bilan.append((config, "Résultat : OK" if not n else f"Résultat : {n} erreur(s)"))
+        except SystemExit as e:  # erreur bloquante d'un kit : on passe au suivant
+            print(f"  \033[31m✘\033[0m {e}")
+            bilan.append((config, "ERREUR (voir ci-dessus)"))
+    print("\n==================== BILAN ====================")
+    for config, resultat in bilan:
+        print(f"{config:<32} {resultat}")
+    sys.exit(0 if all(r.endswith("OK") for _, r in bilan) else 1)
+
+
+def verifier(config: str, args) -> int:
+    """Vérifie un kit ; renvoie le nombre d'erreurs."""
+    global errors
+    errors = 0
+    import time
+    chrono = {}  # durée de chaque étape (s)
+    debut = time.perf_counter()
 
     if args.records:  # les modules lisent os.environ à l'import
         for k in ("GRIST_SERVER", "GRIST_TEAM_SITE", "GRIST_DOC_ID", "GRIST_TABLE"):
@@ -147,7 +175,7 @@ def main():
             raise SystemExit(f"Variables d'environnement manquantes : {', '.join(missing)}")
 
     try:
-        mod = importlib.import_module(f"pony_express.templates.{args.config}")
+        mod = importlib.import_module(f"pony_express.templates.{config}")
     except KeyError as e:
         raise SystemExit(f"Variable d'environnement manquante lue par le module : {e}")
     enum = find_enum(mod)
@@ -175,6 +203,8 @@ def main():
     else:
         ok("Toutes les clés de l'Enum existent dans le template")
 
+    chrono["préparation"] = time.perf_counter() - debut
+    debut = time.perf_counter()
     # 3. Colonnes Grist -------------------------------------------------
     from pony_express.service.grist import JOIN_KEY, make_lookup, map_record, normalize_key
     offline_tables = {}
@@ -186,7 +216,7 @@ def main():
         from pony_express.service.grist import GristService
         svc = GristService(mod.GRIST_DOC_ID, mod.GRIST_TEAM_SITE, mod.GRIST_SERVER)
 
-    cache = {}
+    cache = CACHE_TABLES
 
     def appel(fn, *args, **kwargs):
         """Appel Grist : réessaie 3 fois si le serveur répond 5xx (502, 503...) ; (code, None) si erreur 4xx."""
@@ -296,9 +326,12 @@ def main():
             else:
                 key = getattr(mod, "BLOCK_KEY", JOIN_KEY)
                 ok(f"{table} : {len(rows)} lignes, {len({r.get(key) for r in rows})} dossiers")
-        if svc is None and hasattr(mod, "fetch_table"):
-            mod.fetch_table = lambda t: offline_tables.get(t, [])
+    # les kits lisent leurs tables annexes via le même cache (aucune relecture Grist)
+    from pony_express.service import kit
+    kit.set_fetcher(lambda t: (table_info(t) or (None, None, []))[2])
 
+    chrono["lecture Grist"] = time.perf_counter() - debut
+    debut = time.perf_counter()
     # 4. Données transformées -------------------------------------------
     title("4. Lignes exportées + apply_data_transformation")
     exported = [r for r in raw_records if mod.should_be_exported(r)]
@@ -360,7 +393,7 @@ def main():
             param, column = ref["lien"]
             wanted = str(data.get(param) or "")
             if table not in ref_rows:
-                ref_rows[table] = mod.fetch_table(table)
+                ref_rows[table] = kit.fetch_table(table)
             refs = [str(r.get(column) or "") for r in ref_rows[table]]
             n = sum(c.strip().casefold() == wanted.strip().casefold() for c in refs)
             if not wanted.strip():
@@ -376,10 +409,20 @@ def main():
         if len(ids) > 1:
             fail(f"Nom de PDF '{n}' partagé par les lignes {ids} -> écrasement")
 
+    chrono["transformation"] = time.perf_counter() - debut
+    from pony_express.service.pdf import create_call_to_template_string
+    if args.snapshot:  # empreinte : appel Typst complet de chaque PDF
+        dossier = Path(args.snapshot)
+        dossier.mkdir(parents=True, exist_ok=True)
+        empreinte = {name: create_call_to_template_string(mod.TEMPLATE_NAME, t) for _, name, t in results}
+        (dossier / f"{config}.json").write_text(
+            json.dumps(empreinte, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
+
     # 5. Compilation -----------------------------------------------------
+    debut = time.perf_counter()
     if args.compile:
         title(f"5. Compilation Typst -> {OUT_DIR.relative_to(ROOT)}/")
-        from pony_express.service.pdf import create_call_to_template_string
+        from pony_express.service.pdf import compile_typ
         OUT_DIR.mkdir(parents=True, exist_ok=True)
         import_path = os.path.relpath(typ_file, OUT_DIR).replace(os.sep, "/")
         untranslated = {}
@@ -387,15 +430,15 @@ def main():
             typ = OUT_DIR / f"{pdf_name}.typ"
             typ.write_text(f'#import "{import_path}": *\n'
                            + create_call_to_template_string(mod.TEMPLATE_NAME, t), encoding="utf-8")
-            p = subprocess.run(["typst", "compile", "--root", str(ROOT), str(typ), "--font-path", str(TEMPLATES)],
-                               capture_output=True, text=True, encoding="utf-8")
-            if p.returncode == 0:
-                ok(f"ligne {rid} -> {typ.with_suffix('.pdf').relative_to(ROOT)}")
-                for key in missing_translations(typ):
-                    untranslated.setdefault(key, []).append(rid)
-            else:
+            try:
+                compiler = compile_typ(typ, typ.with_suffix(".pdf"))
+            except Exception as e:  # typst.TypstError : message d'erreur Typst
                 fail(f"ligne {rid} : typst en échec (.typ conservé : {typ.relative_to(ROOT)})")
-                print("    " + "\n    ".join(l[:160] for l in p.stderr.strip().splitlines()[:6]))
+                print("    " + "\n    ".join(l[:160] for l in str(e).strip().splitlines()[:6]))
+                continue
+            ok(f"ligne {rid} -> {typ.with_suffix('.pdf').relative_to(ROOT)}")
+            for key in missing_translations(compiler):
+                untranslated.setdefault(key, []).append(rid)
 
         if untranslated:
             warn(f"Traductions manquantes (« missing translation » en rouge) : {len(untranslated)}")
@@ -404,8 +447,13 @@ def main():
                 note = "   // espace en trop : corriger plutôt le template" if key != key.strip() else ""
                 print(f'      "{key}": "",{note}')
 
+    if args.compile:
+        chrono["compilation"] = time.perf_counter() - debut
+    n = max(len(results), 1)
+    print("\nDurées : " + " · ".join(f"{k} {v:.1f} s" for k, v in chrono.items())
+          + (f"  ({chrono['compilation'] / n:.2f} s par PDF)" if "compilation" in chrono else ""))
     title("Résultat : " + ("OK" if not errors else f"{errors} erreur(s)"))
-    sys.exit(1 if errors else 0)
+    return errors
 
 
 if __name__ == "__main__":
